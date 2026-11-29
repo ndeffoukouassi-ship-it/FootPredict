@@ -59,6 +59,32 @@ export default function MatchPage() {
       </div>
 
 
+      <h2 className="text-2xl font-bold text-white">🎯 Pronostic du match</h2>
+      {/* Afficher uniquement des pronostics fondés sur des données suffisantes */}
+      {prediction ? (
+        <div className="space-y-3">
+          <p className="text-sm text-amber-200">
+            Estimation expérimentale basée sur de vrais résultats passés, pas une certitude ni une promesse de gain.
+          </p>
+          <PredictionCard prediction={prediction} />
+          <p className="text-xs text-slate-300">
+            Données : <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noopener noreferrer">open-matchday</a>
+            {" "}— réutilisation non commerciale, droits des fournisseurs d&apos;origine réservés.
+          </p>
+        </div>
+      ) : loadingPrediction ? (
+        <p className="rounded-xl bg-slate-700 p-5 text-slate-200">Vérification des statistiques disponibles…</p>
+      ) : (
+        <div role="status" className="rounded-xl border border-amber-500/40 bg-slate-700 p-5">
+          <h3 className="font-semibold text-amber-200">Pronostic indisponible</h3>
+          <p className="mt-2 text-sm text-slate-200">
+            {sparseHistory
+              ? "L’API gratuite ne fournit pas assez de matchs précédents pour calculer des probabilités crédibles. Aucune estimation inventée ne sera affichée."
+              : "Le calcul du pronostic n’est pas disponible actuellement. Consulte la fiche du match et réessaie plus tard."}
+          </p>
+        </div>
+      )}
+
       <section aria-labelledby="analyse-gratuite-title" className="rounded-2xl border border-emerald-500/40 bg-slate-700 p-5 sm:p-6">
         <div className="mb-5">
           <h2 id="analyse-gratuite-title" className="text-xl font-bold text-white">
@@ -125,27 +151,11 @@ export default function MatchPage() {
       </section>
 
       <div className="rounded-xl border border-sky-500/40 bg-slate-700 p-5">
-        <p className="font-semibold text-sky-200">Source gratuite : TheSportsDB</p>
+        <p className="font-semibold text-sky-200">Données gratuites : TheSportsDB et open-matchday (Brésil 2026)</p>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-200">
           {analysis.notes.map((note, i) => <li key={i}>{note}</li>)}
         </ul>
       </div>
-
-      {/* Afficher uniquement des pronostics fondés sur des données suffisantes */}
-      {prediction ? (
-        <PredictionCard prediction={prediction} />
-      ) : loadingPrediction ? (
-        <p className="rounded-xl bg-slate-700 p-5 text-slate-200">Vérification des statistiques disponibles…</p>
-      ) : (
-        <div role="status" className="rounded-xl border border-amber-500/40 bg-slate-700 p-5">
-          <h3 className="font-semibold text-amber-200">Pronostic indisponible</h3>
-          <p className="mt-2 text-sm text-slate-200">
-            {sparseHistory
-              ? "L’API gratuite ne fournit pas assez de matchs précédents pour calculer des probabilités crédibles. Aucune estimation inventée ne sera affichée."
-              : "Le calcul du pronostic n’est pas disponible actuellement. Consulte la fiche du match et réessaie plus tard."}
-          </p>
-        </div>
-      )}
 
       {/* Blessures */}
       {analysis.injuries.length > 0 && (
