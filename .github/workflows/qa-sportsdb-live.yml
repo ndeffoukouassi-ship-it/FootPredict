@@ -2,6 +2,8 @@ name: QA FootPredict free provider production end-to-end
 on:
   push:
     branches: [qa/sportsdb-live-check-20261129]
+  pull_request:
+    branches: [main]
 jobs:
   production-smoke:
     runs-on: ubuntu-latest
