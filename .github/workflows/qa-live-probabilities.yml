@@ -1,4 +1,4 @@
-name: QA vrais pronostics déployés FootPredict
+name: QA vrais pronostics déployés FootPredict (après cache)
 on:
   pull_request:
     branches: [main]
