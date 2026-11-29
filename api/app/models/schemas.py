@@ -24,6 +24,7 @@ class FixtureBasic(BaseModel):
 class FormInfo(BaseModel):
     score: float = Field(..., description="Score de forme entre 0 et 1")
     last_5: List[str] = Field(default_factory=list)
+    matches: int = Field(default=0, description="Nombre de rencontres récentes exploitables")
 
 
 class InjuryInfo(BaseModel):
