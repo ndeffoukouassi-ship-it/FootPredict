@@ -2,6 +2,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
 from app.services.football_api import football_api, FootballProviderError
+from app.services.historical_results import free_historical_results
 from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, TeamBasic, RecentTeamResult, LeagueStanding
 from datetime import datetime
 from app.services.prediction_engine import prediction_engine
@@ -156,20 +157,25 @@ async def get_match_analysis(fixture_id: int):
         home_id = fixture.home_team.id
         away_id = fixture.away_team.id
 
-        home_last, away_last = await asyncio.gather(
-            football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
-            football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
-        )
-        # A missing league table must not remove genuine recent-match analysis.
-        try:
-            standings = await football_api.get_league_standings(raw["league"]["id"])
-        except FootballProviderError:
-            standings = []
+        historical = await free_historical_results.for_fixture(raw)
+        if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
+            home_last, away_last = historical["home"], historical["away"]
+            standings = historical["standings"]
+        else:
+            home_last, away_last = await asyncio.gather(
+                football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+                football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+            )
+            # Unavailable standings must not hide the rest of the factual analysis.
+            try:
+                standings = await football_api.get_league_standings(raw["league"]["id"])
+            except FootballProviderError:
+                standings = []
 
         home_form = prediction_engine._team_stats(home_last, home_id)
         away_form = prediction_engine._team_stats(away_last, away_id)
-        home_recent = _recent_results(home_last, home_id)
-        away_recent = _recent_results(away_last, away_id)
+        home_recent = _recent_results(home_last[:5], home_id)
+        away_recent = _recent_results(away_last[:5], away_id)
         home_standing = _standing(standings, home_id)
         away_standing = _standing(standings, away_id)
 
@@ -179,12 +185,20 @@ async def get_match_analysis(fixture_id: int):
         )
 
         # Context and observed results are facts, not a forecast.
-        notes = [
-            "Analyse factuelle basée sur les seuls résultats et classements accessibles gratuitement.",
-            "Le classement gratuit est limité aux cinq premiers clubs des ligues couvertes.",
-            "La recherche de résultats récents est généralement limitée à un match à domicile par équipe.",
-            "Blessures et face-à-face non disponibles : ils ne sont pas pris en compte.",
-        ]
+        if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
+            notes = [
+                "Source : open-matchday, résultats 2026 du championnat brésilien (usage non commercial, attribution requise).",
+                "Classement calculé avec les résultats disponibles du CSV : ce n'est pas un classement officiel.",
+                "Forme calculée sur les résultats antérieurs au jour du match, jamais sur des résultats futurs.",
+                "Blessures et compositions non disponibles dans cette source gratuite.",
+            ]
+        else:
+            notes = [
+                "Analyse factuelle basée sur les seuls résultats et classements accessibles gratuitement.",
+                "Le classement gratuit est limité aux cinq premiers clubs des ligues couvertes.",
+                "La recherche de résultats récents est généralement limitée à un match à domicile par équipe.",
+                "Blessures et face-à-face non disponibles : ils ne sont pas pris en compte.",
+            ]
         enough_matches = min(home_form["matches"], away_form["matches"]) >= 5
         if not enough_matches:
             summary.append(
@@ -202,7 +216,7 @@ async def get_match_analysis(fixture_id: int):
             away_recent=away_recent,
             home_standing=home_standing,
             away_standing=away_standing,
-            data_quality="partial" if not enough_matches else "limited",
+            data_quality="partial" if not enough_matches else "historical",
             analysis_summary=summary,
         )
     except HTTPException:
