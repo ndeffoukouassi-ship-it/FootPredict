@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
-from app.services.football_api import football_api
+from app.services.football_api import football_api, FootballProviderError
 from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, InjuryInfo, TeamBasic
 from datetime import datetime
 from app.services.prediction_engine import prediction_engine
@@ -49,8 +49,10 @@ async def get_today_matches(
             fixtures.append(_parse_fixture(raw))
         
         return fixtures
+    except FootballProviderError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Erreur interne lors du chargement des matchs.")
 
 
 @router.get("/{fixture_id}", response_model=FixtureBasic)
@@ -62,8 +64,10 @@ async def get_fixture(fixture_id: int):
         return _parse_fixture(raw)
     except HTTPException:
         raise
+    except FootballProviderError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Erreur interne dans l’analyse du match.")
 
 
 @router.get("/{fixture_id}/analysis", response_model=MatchAnalysis)
@@ -104,5 +108,7 @@ async def get_match_analysis(fixture_id: int):
         )
     except HTTPException:
         raise
+    except FootballProviderError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Erreur interne dans l’analyse du match.")
