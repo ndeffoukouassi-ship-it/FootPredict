@@ -1,23 +1,23 @@
-name: FootPredict V11 historical backtest
+name: FootPredict free historical sample (limited)
 on:
   workflow_dispatch:
     inputs:
       season:
-        description: "Season starting year (e.g. 2024)"
+        description: "TheSportsDB season (example: 2024-2025)"
         required: true
-        default: "2024"
+        default: "2024-2025"
         type: string
       limit:
-        description: "Maximum number of evaluated fixtures"
+        description: "Maximum fixtures evaluated (results may be zero)"
         required: true
         default: "1000"
         type: string
 permissions:
   contents: read
 jobs:
-  historical-test:
+  free-sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: api
@@ -28,33 +28,19 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
-      - name: Validate inputs
+      - name: Fetch limited free historical sample
         env:
           SEASON: ${{ inputs.season }}
-          LIMIT: ${{ inputs.limit }}
         run: |
-          python - <<'PY'
-          import os
-          year = int(os.environ["SEASON"])
-          limit = int(os.environ["LIMIT"])
-          assert 2010 <= year <= 2025, "Use a completed season"
-          assert 1 <= limit <= 1000, "Limit must be between 1 and 1000"
-          PY
-      - name: Fetch completed fixtures
-        env:
-          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
-          SEASON: ${{ inputs.season }}
-        run: |
-          test -n "$API_FOOTBALL_KEY" || { echo "Missing API_FOOTBALL_KEY repository secret"; exit 1; }
-          python -m app.services.collect_history --league 39 --season "$SEASON" --league 140 --season "$SEASON" --league 78 --season "$SEASON" --league 135 --season "$SEASON" --output history.json
-      - name: Score out-of-sample match history
+          python -m app.services.collect_history --league 4328 --season "$SEASON" --league 4335 --season "$SEASON" --output history.json
+      - name: Evaluate any usable historical matches
         env:
           LIMIT: ${{ inputs.limit }}
-          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
-        run: python -m app.services.backtest --input history.json --limit "$LIMIT" --output backtest-report.json
-      - name: Upload report (not private raw history)
+        run: |
+          python -m app.services.backtest --input history.json --limit "$LIMIT" --output backtest-report.json
+      - name: Upload sample report (NOT a validated accuracy claim)
         uses: actions/upload-artifact@v4
         with:
-          name: v11-backtest-report
+          name: free-sample-backtest-report-not-calibrated
           path: api/backtest-report.json
           retention-days: 7
