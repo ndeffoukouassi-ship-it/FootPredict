@@ -28,12 +28,11 @@ async def health():
 
 @app.get("/health/provider")
 async def provider_health():
-    """Check API-FOOTBALL auth without exposing the token (status is not quota-billed)."""
+    """Verify connectivity to the public free TheSportsDB provider."""
     try:
-        await football_api._request("status")
-        return {"status": "ok", "provider": "API-FOOTBALL"}
+        return await football_api.get_provider_status()
     except FootballProviderError as exc:
         return JSONResponse(
             status_code=exc.http_status,
-            content={"status": "error", "provider": "API-FOOTBALL", "category": exc.category, "message": str(exc)},
+            content={"status": "error", "provider": "TheSportsDB", "category": exc.category, "message": str(exc)},
         )
