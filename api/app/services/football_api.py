@@ -1,131 +1,184 @@
-"""API-FOOTBALL access with safe, actionable errors and a small fixture cache."""
+"""Free TheSportsDB v1 adapter for the FootPredict fixture schema.
+
+The shared public key 123 is documented by TheSportsDB. No API-FOOTBALL key
+or paid API is contacted. Free v1 endpoints return very limited histories;
+never invent unavailable head-to-head or injury data.
+"""
 import asyncio
 import logging
 import time
-from datetime import datetime
-from typing import Optional, List, Dict, Any
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 import httpx
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-_PUBLIC_MESSAGES = {
-    "auth": "API-FOOTBALL ne reconnaît pas la clé configurée. L'administrateur doit vérifier API_FOOTBALL_KEY sur Render.",
-    "quota": "Le quota de requêtes API-FOOTBALL est temporairement atteint. Réessayez plus tard.",
-    "subscription": "L'abonnement API-FOOTBALL ne permet pas cet accès. Vérifier le compte fournisseur.",
-    "network": "Le fournisseur des données football ne répond pas. Réessayez plus tard.",
-    "provider": "Le fournisseur des données football est momentanément indisponible.",
-}
-
 
 class FootballProviderError(Exception):
-    """Never expose the provider's raw error response or authentication material."""
+    _messages = {
+        "quota": "Le service gratuit TheSportsDB a atteint sa limite de requêtes. Réessayez plus tard.",
+        "network": "Impossible de joindre TheSportsDB pour le moment. Réessayez plus tard.",
+        "provider": "Les données de matchs TheSportsDB sont momentanément indisponibles.",
+    }
 
-    def __init__(self, category: str):
+    def __init__(self, category: str = "provider"):
         self.category = category
-        super().__init__(_PUBLIC_MESSAGES[category])
+        super().__init__(self._messages.get(category, self._messages["provider"]))
 
     @property
     def http_status(self) -> int:
         return 429 if self.category == "quota" else 503
 
 
-def classify_provider_error(errors: Any) -> str:
-    if isinstance(errors, dict):
-        keys = {str(key).lower() for key in errors.keys()}
-        if "token" in keys or "authentication" in keys:
-            return "auth"
-        if "requests" in keys or "rate" in keys:
-            return "quota"
-        if "access" in keys or "plan" in keys:
-            return "subscription"
-    message = str(errors).lower()
-    if any(token in message for token in ("application key", "invalid key", "unauthorized", "api key", "authentication")):
-        return "auth"
-    if any(token in message for token in ("limit", "quota", "too many requests", "rate limit")):
-        return "quota"
-    if any(token in message for token in ("subscription", "plan", "not subscribed", "access denied")):
-        return "subscription"
-    return "provider"
+def _to_int(value: Any) -> Optional[int]:
+    try:
+        return int(value) if value not in (None, "") else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _kickoff(raw: Dict[str, Any]) -> str:
+    timestamp = raw.get("strTimestamp")
+    if not timestamp:
+        day = raw.get("dateEvent") or "1970-01-01"
+        clock = raw.get("strTime") or "00:00:00"
+        timestamp = f"{day}T{clock}"
+    try:
+        value = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Horodatage de match TheSportsDB invalide") from exc
+
+
+def normalize_event(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Map TheSportsDB events to the schema already used by FootPredict."""
+    if not isinstance(raw, dict) or raw.get("strSport") not in ("Soccer", None):
+        return None
+    match_id = _to_int(raw.get("idEvent"))
+    home_id = _to_int(raw.get("idHomeTeam"))
+    away_id = _to_int(raw.get("idAwayTeam"))
+    if not all((match_id, home_id, away_id, raw.get("strHomeTeam"), raw.get("strAwayTeam"))):
+        return None
+    home_goals = _to_int(raw.get("intHomeScore"))
+    away_goals = _to_int(raw.get("intAwayScore"))
+    status = raw.get("strStatus")
+    if not status:
+        status = "FT" if home_goals is not None and away_goals is not None else "NS"
+    if str(raw.get("strPostponed") or "").lower() == "yes":
+        status = "PST"
+    return {
+        "fixture": {"id": match_id, "date": _kickoff(raw), "status": {"short": str(status)}},
+        "teams": {
+            "home": {"id": home_id, "name": raw["strHomeTeam"], "logo": raw.get("strHomeTeamBadge")},
+            "away": {"id": away_id, "name": raw["strAwayTeam"], "logo": raw.get("strAwayTeamBadge")},
+        },
+        "league": {
+            "id": _to_int(raw.get("idLeague")) or 0,
+            "name": raw.get("strLeague") or "Compétition inconnue",
+            "country": raw.get("strCountry") or "Non renseigné",
+        },
+        "goals": {"home": home_goals, "away": away_goals},
+    }
 
 
 class FootballAPI:
     def __init__(self):
-        self.base_url = settings.API_FOOTBALL_BASE_URL.rstrip("/")
-        # Strip accidental whitespace from copied dashboard keys.
-        self.headers = {"x-apisports-key": settings.API_FOOTBALL_KEY.strip()}
-        self._today_cache: Optional[tuple[str, float, List[Dict]]] = None
-        self._today_lock = asyncio.Lock()
+        self.base_url = settings.SPORTSDB_BASE_URL.rstrip("/")
+        self._cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
+        self._locks: Dict[str, asyncio.Lock] = {}
 
-    async def _request(self, endpoint: str, params: Optional[Dict] = None) -> Dict[str, Any]:
-        if not self.headers["x-apisports-key"]:
-            raise FootballProviderError("auth")
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.get(
-                    f"{self.base_url}/{endpoint}",
-                    headers=self.headers,
-                    params=params or {},
-                )
-                response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            category = "auth" if status in (401, 403) else "quota" if status == 429 else "provider"
-            logger.warning("API-FOOTBALL HTTP error: category=%s endpoint=%s status=%s", category, endpoint, status)
-            raise FootballProviderError(category) from exc
-        except httpx.RequestError as exc:
-            logger.warning("API-FOOTBALL network error: endpoint=%s type=%s", endpoint, type(exc).__name__)
-            raise FootballProviderError("network") from exc
-
-        try:
-            data = response.json()
-        except ValueError as exc:
-            logger.warning("API-FOOTBALL invalid JSON for endpoint=%s", endpoint)
-            raise FootballProviderError("provider") from exc
-
-        if not isinstance(data, dict):
-            raise FootballProviderError("provider")
-        if data.get("errors"):
-            category = classify_provider_error(data["errors"])
-            logger.warning("API-FOOTBALL provider rejected request: endpoint=%s category=%s", endpoint, category)
-            raise FootballProviderError(category)
-        return data
-
-    async def get_fixtures_today(self) -> List[Dict]:
-        # Use the local date of the audience rather than Oregon server time.
-        today = datetime.now(ZoneInfo("Africa/Abidjan")).date().isoformat()
+    async def _request(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        params = params or {}
+        key = endpoint + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
         now = time.monotonic()
-        cache = self._today_cache
-        if cache and cache[0] == today and cache[1] > now:
-            return cache[2]
-        async with self._today_lock:
-            now = time.monotonic()
-            cache = self._today_cache
-            if cache and cache[0] == today and cache[1] > now:
-                return cache[2]
-            data = await self._request("fixtures", {"date": today})
-            result = data.get("response", [])
-            self._today_cache = (today, time.monotonic() + 180, result)
-            return result
+        cached = self._cache.get(key)
+        if cached and cached[0] > now:
+            return cached[1]
 
-    async def get_fixture_by_id(self, fixture_id: int) -> Dict:
-        data = await self._request("fixtures", {"id": fixture_id})
-        response = data.get("response", [])
-        return response[0] if response else {}
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            cached = self._cache.get(key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1]
+            try:
+                async with httpx.AsyncClient(timeout=22.0, follow_redirects=True) as client:
+                    response = await client.get(f"{self.base_url}/{endpoint}", params=params)
+                    response.raise_for_status()
+                    data = response.json()
+            except httpx.HTTPStatusError as exc:
+                category = "quota" if exc.response.status_code == 429 else "provider"
+                logger.warning("TheSportsDB HTTP error: category=%s endpoint=%s status=%d",
+                               category, endpoint, exc.response.status_code)
+                raise FootballProviderError(category) from exc
+            except httpx.RequestError as exc:
+                logger.warning("TheSportsDB network failure: endpoint=%s type=%s", endpoint, type(exc).__name__)
+                raise FootballProviderError("network") from exc
+            except ValueError as exc:
+                raise FootballProviderError("provider") from exc
 
-    async def get_last_fixtures(self, team_id: int, last: int = 10) -> List[Dict]:
-        data = await self._request("fixtures", {"team": team_id, "last": last})
-        return data.get("response", [])
+            if not isinstance(data, dict) or data.get("error"):
+                raise FootballProviderError("provider")
+            # Never cache failures. A 3-minute TTL reduces calls to the free API.
+            ttl = 180 if endpoint == "eventsday.php" else 600
+            if len(self._cache) >= 300:
+                self._cache.clear()
+                self._locks.clear()
+            self._cache[key] = (time.monotonic() + ttl, data)
+            return data
+
+    async def get_fixtures_today(self) -> List[Dict[str, Any]]:
+        day = datetime.now(ZoneInfo("Africa/Abidjan")).date().isoformat()
+        data = await self._request("eventsday.php", {"d": day, "s": "Soccer"})
+        return [event for raw in (data.get("events") or [])
+                if (event := normalize_event(raw)) is not None]
+
+    async def get_fixture_by_id(self, fixture_id: int) -> Dict[str, Any]:
+        data = await self._request("lookupevent.php", {"id": fixture_id})
+        for raw in data.get("events") or []:
+            event = normalize_event(raw)
+            if event and event["fixture"]["id"] == fixture_id:
+                return event
+        return {}
+
+    async def get_last_fixtures(self, team_id: int, last: int = 10,
+                                before: Optional[str] = None) -> List[Dict[str, Any]]:
+        # TheSportsDB's free key usually returns only ONE recent HOME match.
+        # Never infer additional matches or fabricate a form history.
+        data = await self._request("eventslast.php", {"id": team_id})
+        cutoff = datetime.fromisoformat(before.replace("Z", "+00:00")) if before else None
+        completed: List[Dict[str, Any]] = []
+        for raw in data.get("results") or []:
+            event = normalize_event(raw)
+            if not event or event["fixture"]["status"]["short"] != "FT":
+                continue
+            if event["goals"]["home"] is None or event["goals"]["away"] is None:
+                continue
+            event_time = datetime.fromisoformat(event["fixture"]["date"])
+            if cutoff and event_time >= cutoff:
+                continue
+            completed.append(event)
+        completed.sort(key=lambda event: event["fixture"]["date"], reverse=True)
+        return completed[:last]
 
     async def get_head_to_head(self, team1_id: int, team2_id: int, last: int = 10) -> List[Dict]:
-        data = await self._request("fixtures/headtohead", {"h2h": f"{team1_id}-{team2_id}", "last": last})
-        return data.get("response", [])
+        # No unrestricted H2H feed in the free API.
+        return []
 
     async def get_injuries(self, fixture_id: int) -> List[Dict]:
-        data = await self._request("injuries", {"fixture": fixture_id})
-        return data.get("response", [])
+        # Injury records are unavailable on the free plan.
+        return []
+
+    async def get_provider_status(self) -> Dict[str, str]:
+        data = await self._request("lookupleague.php", {"id": 4328})
+        if not data.get("leagues"):
+            raise FootballProviderError("provider")
+        return {"status": "ok", "provider": "TheSportsDB", "plan": "public-free-v1"}
 
 
 football_api = FootballAPI()
