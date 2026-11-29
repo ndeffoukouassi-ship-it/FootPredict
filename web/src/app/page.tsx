@@ -31,6 +31,15 @@ export default function HomePage() {
     });
   }, [matches, activeHour, activeTeam]);
 
+  // Un accès libre aux matchs programmés, sans inscription ni paiement côté visiteur.
+  const freeMatches = useMemo(() => {
+    if (!matches) return [];
+    return matches
+      .filter((match) => ["NS", "TBD"].includes(match.status))
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+      .slice(0, 6);
+  }, [matches]);
+
   const matchesByLeague = filteredMatches?.reduce((acc, match) => {
     const key = `${match.league_name} — ${match.league_country}`;
     if (!acc[key]) acc[key] = [];
@@ -47,6 +56,39 @@ export default function HomePage() {
         <h1 className="text-3xl font-bold tracking-tight">Matchs du jour</h1>
         <p className="text-slate-200 mt-1">Analyses, forme, blessures et pronostics</p>
       </div>
+
+      <section aria-labelledby="free-matches-title" className="rounded-2xl border border-emerald-500/50 bg-slate-700 p-4 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <span className="inline-flex rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-slate-950">
+              100 % GRATUIT POUR LES VISITEURS
+            </span>
+            <h2 id="free-matches-title" className="mt-3 text-xl font-bold">⚽ Matchs gratuits à analyser</h2>
+            <p className="mt-1 text-sm text-slate-200">
+              Choisis un match pour consulter les probabilités, les scores probables et les statistiques, sans abonnement.
+            </p>
+          </div>
+          <a href="#tous-les-matchs" className="inline-flex min-h-11 items-center rounded-lg border border-emerald-400 px-4 py-2 text-sm font-semibold text-emerald-200 hover:bg-slate-600">
+            Voir tous les matchs ↓
+          </a>
+        </div>
+        {isLoading ? (
+          <p role="status" className="text-sm text-slate-200">Chargement des matchs gratuits…</p>
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-300">Impossible de récupérer les matchs pour le moment.</p>
+        ) : freeMatches.length > 0 ? (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {freeMatches.map((match) => <MatchCard key={match.id} match={match} />)}
+          </div>
+        ) : (
+          <p className="rounded-lg bg-slate-800 p-4 text-sm text-slate-200">
+            Aucun match à venir disponible aujourd&apos;hui. Consulte les autres rencontres ci-dessous.
+          </p>
+        )}
+        <p className="mt-4 text-xs text-slate-300">
+          Accès gratuit aux analyses, sans garantie de résultat. Les données sont fournies par notre service de football.
+        </p>
+      </section>
 
       <section className="rounded-xl border border-slate-500 bg-slate-700 p-4">
         <h2 className="font-semibold mb-3">Rechercher les matchs par heure</h2>
@@ -99,7 +141,7 @@ export default function HomePage() {
         Impossible de charger les matchs. Vérifie que l’API est démarrée et que ta clé API-Football est valide.
       </div>}
 
-      {matchesByLeague && Object.keys(matchesByLeague).length > 0 ? <div className="space-y-10">
+      {matchesByLeague && Object.keys(matchesByLeague).length > 0 ? <div id="tous-les-matchs" className="space-y-10 scroll-mt-20">
         {Object.entries(matchesByLeague).map(([leagueName, leagueMatches]) => <section key={leagueName}>
           <div className="flex items-center gap-3 mb-4">
             <h2 className="text-lg font-semibold">{leagueName}</h2>
