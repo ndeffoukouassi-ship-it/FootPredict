@@ -32,7 +32,7 @@ export default function MatchCard({ match }: { match: Fixture }) {
 
         <div className="mt-4 text-center">
           <span className="inline-block rounded-full bg-white px-3 py-1 text-xs font-semibold text-blue-700 shadow">
-            Voir l’analyse →
+            Voir le pronostic →
           </span>
         </div>
       </div>
