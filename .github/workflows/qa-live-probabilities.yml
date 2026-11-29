@@ -1,0 +1,48 @@
+name: QA vrais pronostics déployés FootPredict
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  live-probabilities:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check deployed 1X2, BTTS, score and data source
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          from datetime import datetime, timezone
+          base="https://footpredict-api-valentin.onrender.com"
+          def get(path):
+              try:
+                  with urllib.request.urlopen(base+path,timeout=100) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as e:
+                  return e.code,json.load(e)
+          code,fixtures=get("/api/v1/matches/today")
+          print("Fixtures HTTP",code, "count",len(fixtures) if isinstance(fixtures,list) else "invalid",flush=True)
+          assert code==200 and fixtures, "Free match list unavailable"
+          successful=0
+          for fixture in fixtures:
+              mid=fixture["id"]
+              code,pred=get(f"/api/v1/predictions/{mid}")
+              print("Fixture",mid,fixture["home_team"]["name"],"vs",fixture["away_team"]["name"], "status",fixture["status"],"prediction_http",code,flush=True)
+              if code==422:
+                  print("No pre-match prediction:",pred.get("detail"),flush=True)
+                  continue
+              assert code==200, "Prediction request returned an unexpected status"
+              assert pred["analysis"]["sample_size"]>=5
+              assert pred["analysis"]["history_source"]=="open-matchday"
+              assert len(pred["likely_scores"])==5
+              total=pred["home_win"]+pred["draw"]+pred["away_win"]
+              assert abs(total-1)<0.005
+              print("1 N 2",pred["home_win"],pred["draw"],pred["away_win"],
+                    "BTTS",pred["btts_yes"],"over 2.5",pred["over_25"],flush=True)
+              successful+=1
+          print("Successful live forecasts:",successful,flush=True)
+          assert successful>0,"No forecast available for currently listed matches"
+          with urllib.request.urlopen("https://footpredict-valentin.onrender.com",timeout=100) as r:
+              assert r.status==200
+              print("Site HTTP",r.status)
+          PY
