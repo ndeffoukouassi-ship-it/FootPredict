@@ -14,7 +14,7 @@ export default function HomePage() {
   const [activeHour, setActiveHour] = useState("");
   const [teamInput, setTeamInput] = useState("");
   const [activeTeam, setActiveTeam] = useState("");
-  const { data: matches, isLoading, error } = useQuery({
+  const { data: matches, isLoading, error, refetch } = useQuery({
     queryKey: ["matches", "today"], queryFn: getTodayMatches,
   });
 
@@ -75,7 +75,7 @@ export default function HomePage() {
         {isLoading ? (
           <p role="status" className="text-sm text-slate-200">Chargement des matchs gratuits…</p>
         ) : error ? (
-          <p role="alert" className="text-sm text-red-300">Impossible de récupérer les matchs pour le moment.</p>
+          <div role="alert" className="space-y-3"><p className="text-sm text-red-300">Le service de données football est momentanément indisponible. Aucun match ne peut être analysé pour l’instant.</p><button type="button" onClick={() => void refetch()} className="rounded-lg border border-emerald-400 px-4 py-2 font-semibold text-emerald-200">Réessayer</button></div>
         ) : freeMatches.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {freeMatches.map((match) => <MatchCard key={match.id} match={match} />)}
@@ -138,7 +138,7 @@ export default function HomePage() {
         {[...Array(6)].map((_, i) => <div key={i} className="h-44 rounded-xl bg-slate-700 animate-pulse" />)}
       </div>}
       {error && <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-red-300">
-        Impossible de charger les matchs. Vérifie que l’API est démarrée et que ta clé API-Football est valide.
+        Impossible de charger les matchs pour le moment. Réessaie après le rétablissement du service de données.
       </div>}
 
       {matchesByLeague && Object.keys(matchesByLeague).length > 0 ? <div id="tous-les-matchs" className="space-y-10 scroll-mt-20">
