@@ -50,8 +50,8 @@ export interface Prediction {
 
 export interface MatchAnalysis {
   fixture: Fixture;
-  home_form: { score: number };
-  away_form: { score: number };
+  home_form: { score: number; matches?: number };
+  away_form: { score: number; matches?: number };
   injuries: {
     player_name: string;
     type?: string;

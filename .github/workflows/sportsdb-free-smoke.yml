@@ -1,0 +1,40 @@
+name: Free TheSportsDB connectivity smoke
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  live-source:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Probe real free API without secrets
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.request
+          from datetime import datetime, timezone
+
+          base = "https://www.thesportsdb.com/api/v1/json/123"
+          day = datetime.now(timezone.utc).date().isoformat()
+          probes = [
+              (f"eventsday.php?d={day}&s=Soccer", "events"),
+              ("lookupleague.php?id=4328", "leagues"),
+              ("eventslast.php?id=133602", "results"),
+          ]
+          for endpoint, key in probes:
+              with urllib.request.urlopen(f"{base}/{endpoint}", timeout=45) as response:
+                  if response.status != 200:
+                      raise RuntimeError("Provider returned non-200")
+                  payload = json.load(response)
+              if not isinstance(payload, dict) or key not in payload:
+                  raise RuntimeError(f"Unexpected JSON schema for {endpoint}: key {key} missing")
+              count = len(payload[key] or [])
+              print(f"{endpoint.split('?')[0]}: status=200, rows={count}")
+          PY

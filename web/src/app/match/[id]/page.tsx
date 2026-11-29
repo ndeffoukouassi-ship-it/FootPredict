@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import axios from "axios";
 import { getMatchAnalysis, getPrediction } from "@/lib/api";
 import PredictionCard from "@/components/match/PredictionCard";
 
@@ -16,13 +17,14 @@ export default function MatchPage() {
     enabled: !!id,
   });
 
-  const { data: prediction, isLoading: loadingPrediction } = useQuery({
+  const { data: prediction, isLoading: loadingPrediction, error: predictionError } = useQuery({
     queryKey: ["prediction", id],
     queryFn: () => getPrediction(id),
     enabled: !!id,
+    retry: false,
   });
 
-  if (loadingAnalysis || loadingPrediction) {
+  if (loadingAnalysis) {
     return (
       <div className="space-y-6">
         <div className="h-12 w-64 bg-slate-700 rounded animate-pulse" />
@@ -31,11 +33,12 @@ export default function MatchPage() {
     );
   }
 
-  if (!analysis || !prediction) {
+  if (!analysis) {
     return <div className="space-y-4"><div className="text-red-400">Match introuvable ou erreur API</div><Link href="/" className="inline-flex rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white">← Retour aux matchs</Link></div>;
   }
 
   const { fixture } = analysis;
+  const sparseHistory = axios.isAxiosError(predictionError) && predictionError.response?.status === 422;
 
   return (
     <div className="space-y-8 max-w-4xl">
@@ -50,6 +53,9 @@ export default function MatchPage() {
           <span className="text-slate-300 text-lg">vs</span>
           <span className="flex-1">{fixture.away_team.name}</span>
         </div>
+        {fixture.home_goals != null && fixture.away_goals != null && (
+          <p className="mt-3 text-center text-lg font-semibold">Score : {fixture.home_goals} - {fixture.away_goals}</p>
+        )}
       </div>
 
       {/* Forme */}
@@ -57,19 +63,42 @@ export default function MatchPage() {
         <div className="bg-slate-700 border border-slate-500 rounded-xl p-4">
           <div className="text-sm text-slate-200 mb-1">Forme domicile</div>
           <div className="text-2xl font-bold text-emerald-400">
-            {(analysis.home_form.score * 100).toFixed(0)}%
+            {(analysis.home_form.matches ?? 0) >= 5 ? (analysis.home_form.score * 100).toFixed(0) + "%" : "Non fiable"}
           </div>
         </div>
         <div className="bg-slate-700 border border-slate-500 rounded-xl p-4">
           <div className="text-sm text-slate-200 mb-1">Forme extérieur</div>
           <div className="text-2xl font-bold text-emerald-400">
-            {(analysis.away_form.score * 100).toFixed(0)}%
+            {(analysis.away_form.matches ?? 0) >= 5 ? (analysis.away_form.score * 100).toFixed(0) + "%" : "Non fiable"}
           </div>
         </div>
       </div>
 
-      {/* Pronostics */}
-      <PredictionCard prediction={prediction} />
+      <div className="rounded-xl border border-sky-500/40 bg-slate-700 p-5">
+        <p className="font-semibold text-sky-200">Source gratuite : TheSportsDB</p>
+        <p className="mt-2 text-sm text-slate-200">Le service gratuit couvre une partie des matchs seulement. Les blessures et certaines statistiques ne sont pas fournies.</p>
+        {analysis.notes.length > 0 && (
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-200">
+            {analysis.notes.map((note, i) => <li key={i}>{note}</li>)}
+          </ul>
+        )}
+      </div>
+
+      {/* Afficher uniquement des pronostics fondés sur des données suffisantes */}
+      {prediction ? (
+        <PredictionCard prediction={prediction} />
+      ) : loadingPrediction ? (
+        <p className="rounded-xl bg-slate-700 p-5 text-slate-200">Vérification des statistiques disponibles…</p>
+      ) : (
+        <div role="status" className="rounded-xl border border-amber-500/40 bg-slate-700 p-5">
+          <h3 className="font-semibold text-amber-200">Pronostic indisponible</h3>
+          <p className="mt-2 text-sm text-slate-200">
+            {sparseHistory
+              ? "L’API gratuite ne fournit pas assez de matchs précédents pour calculer des probabilités crédibles. Aucune estimation inventée ne sera affichée."
+              : "Le calcul du pronostic n’est pas disponible actuellement. Consulte la fiche du match et réessaie plus tard."}
+          </p>
+        </div>
+      )}
 
       {/* Blessures */}
       {analysis.injuries.length > 0 && (

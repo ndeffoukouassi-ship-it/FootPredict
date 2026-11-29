@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, HTTPException
 from app.services.football_api import football_api, FootballProviderError
 from app.services.prediction_engine import prediction_engine
@@ -16,10 +17,21 @@ async def get_prediction(fixture_id: int):
         home_id = raw["teams"]["home"]["id"]
         away_id = raw["teams"]["away"]["id"]
 
-        home_last = await football_api.get_last_fixtures(home_id, last=20)
-        away_last = await football_api.get_last_fixtures(away_id, last=20)
-        h2h = await football_api.get_head_to_head(home_id, away_id, last=8)
-        injuries = await football_api.get_injuries(fixture_id)
+        home_last, away_last = await asyncio.gather(
+            football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+            football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+        )
+        # The free provider often supplies only one past home event per team.
+        # Never show simulated Poisson scores as if there were adequate evidence.
+        home_count = prediction_engine._team_stats(home_last, home_id)["matches"]
+        away_count = prediction_engine._team_stats(away_last, away_id)["matches"]
+        if min(home_count, away_count) < 5:
+            raise HTTPException(
+                status_code=422,
+                detail="Pronostic indisponible : historique insuffisant avec l'API gratuite TheSportsDB.",
+            )
+        h2h = []
+        injuries = []
 
         prediction = prediction_engine.predict(
             fixture_id=fixture_id,
