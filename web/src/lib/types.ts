@@ -44,6 +44,10 @@ export interface Prediction {
     home_form: number;
     away_form: number;
     notes: string[];
+    sample_size?: number;
+    history_source?: string;
+    history_home?: number;
+    history_away?: number;
   };
   recommended: string[];
 }

@@ -35,6 +35,16 @@ export default function PredictionCard({ prediction }: { prediction: Prediction 
         </span>
       </div>
 
+      {prediction.analysis.history_source && (
+        <div className="border-b border-slate-500 px-5 py-3 text-sm text-slate-200">
+          <strong className="text-white">Historique réel :</strong>{" "}
+          {prediction.analysis.history_home ?? "?"} matchs à domicile et{" "}
+          {prediction.analysis.history_away ?? "?"} matchs à l’extérieur, avant la rencontre.
+          <p className="mt-1 text-xs text-amber-200">
+            Estimation statistique non calibrée : aucun gain ni résultat n’est garanti.
+          </p>
+        </div>
+      )}
       <div className="p-5 space-y-8">\n        <p className="text-xs text-amber-200">Indice non calibré : ce chiffre ne garantit pas le résultat du match.</p>
         {/* 1X2 */}
         <section className="space-y-3">
