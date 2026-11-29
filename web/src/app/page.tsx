@@ -35,8 +35,12 @@ export default function HomePage() {
   const freeMatches = useMemo(() => {
     if (!matches) return [];
     return matches
-      .filter((match) => ["NS", "TBD"].includes(match.status))
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+      .slice()
+      .sort((a, b) => {
+        const aUpcoming = ["NS", "TBD"].includes(a.status) ? 0 : 1;
+        const bUpcoming = ["NS", "TBD"].includes(b.status) ? 0 : 1;
+        return aUpcoming - bUpcoming || new Date(a.date).getTime() - new Date(b.date).getTime();
+      })
       .slice(0, 6);
   }, [matches]);
 
@@ -61,11 +65,11 @@ export default function HomePage() {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="inline-flex rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-slate-950">
-              100 % GRATUIT POUR LES VISITEURS
+              ACCÈS GRATUIT AUX MATCHS DISPONIBLES
             </span>
-            <h2 id="free-matches-title" className="mt-3 text-xl font-bold">⚽ Matchs gratuits à analyser</h2>
+            <h2 id="free-matches-title" className="mt-3 text-xl font-bold text-white">⚽ Matchs gratuits à analyser</h2>
             <p className="mt-1 text-sm text-slate-200">
-              Choisis un match pour consulter les probabilités, les scores probables et les statistiques, sans abonnement.
+              Consulte les rencontres disponibles sans payer. Les pronostics ne sont proposés que si les statistiques sont suffisantes.
             </p>
           </div>
           <a href="#tous-les-matchs" className="inline-flex min-h-11 items-center rounded-lg border border-emerald-400 px-4 py-2 text-sm font-semibold text-emerald-200 hover:bg-slate-600">
@@ -75,18 +79,18 @@ export default function HomePage() {
         {isLoading ? (
           <p role="status" className="text-sm text-slate-200">Chargement des matchs gratuits…</p>
         ) : error ? (
-          <div role="alert" className="space-y-3"><p className="text-sm text-red-300">Le service de données football est momentanément indisponible. Aucun match ne peut être analysé pour l’instant.</p><button type="button" onClick={() => void refetch()} className="rounded-lg border border-emerald-400 px-4 py-2 font-semibold text-emerald-200">Réessayer</button></div>
+          <div role="alert" className="space-y-3"><p className="text-sm text-red-300">TheSportsDB est momentanément indisponible. Réessaie pour charger les rencontres gratuites.</p><button type="button" onClick={() => void refetch()} className="rounded-lg border border-emerald-400 px-4 py-2 font-semibold text-emerald-200">Réessayer</button></div>
         ) : freeMatches.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {freeMatches.map((match) => <MatchCard key={match.id} match={match} />)}
           </div>
         ) : (
           <p className="rounded-lg bg-slate-800 p-4 text-sm text-slate-200">
-            Aucun match à venir disponible aujourd&apos;hui. Consulte les autres rencontres ci-dessous.
+            Aucun match disponible aujourd&apos;hui auprès de TheSportsDB. Réessaie plus tard.
           </p>
         )}
         <p className="mt-4 text-xs text-slate-300">
-          Accès gratuit aux analyses, sans garantie de résultat. Les données sont fournies par notre service de football.
+          Source : TheSportsDB, formule publique gratuite. Couverture limitée à quelques rencontres par requête ; les statistiques détaillées et les pronostics ne sont pas toujours disponibles.
         </p>
       </section>
 
