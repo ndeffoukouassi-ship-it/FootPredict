@@ -174,6 +174,14 @@ class FootballAPI:
         # Injury records are unavailable on the free plan.
         return []
 
+    async def get_league_standings(self, league_id: int) -> List[Dict[str, Any]]:
+        """Best-effort free top-five standings. The free tier does NOT give a full table."""
+        if league_id <= 0:
+            return []
+        data = await self._request("lookuptable.php", {"l": league_id})
+        rows = data.get("table")
+        return rows if isinstance(rows, list) else []
+
     async def get_provider_status(self) -> Dict[str, str]:
         data = await self._request("lookupleague.php", {"id": 4328})
         if not data.get("leagues"):

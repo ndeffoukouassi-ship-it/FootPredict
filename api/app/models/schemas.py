@@ -35,6 +35,29 @@ class InjuryInfo(BaseModel):
     importance: str = "medium"
 
 
+class RecentTeamResult(BaseModel):
+    date: datetime
+    opponent: str
+    at_home: bool
+    goals_for: int
+    goals_against: int
+    result: str = Field(..., description="V, N ou D du point de vue de l'équipe")
+
+
+class LeagueStanding(BaseModel):
+    rank: int
+    played: int
+    won: int
+    drawn: int
+    lost: int
+    goals_for: int
+    goals_against: int
+    points: int
+    form: Optional[str] = None
+    season: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
 class MatchAnalysis(BaseModel):
     fixture: FixtureBasic
     home_form: FormInfo
@@ -42,6 +65,12 @@ class MatchAnalysis(BaseModel):
     injuries: List[InjuryInfo] = []
     h2h_summary: Optional[Dict[str, Any]] = None
     notes: List[str] = []
+    home_recent: List[RecentTeamResult] = Field(default_factory=list)
+    away_recent: List[RecentTeamResult] = Field(default_factory=list)
+    home_standing: Optional[LeagueStanding] = None
+    away_standing: Optional[LeagueStanding] = None
+    data_quality: str = "limited"
+    analysis_summary: List[str] = Field(default_factory=list)
 
 
 class PredictionResponse(BaseModel):

@@ -2,7 +2,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
 from app.services.football_api import football_api, FootballProviderError
-from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, InjuryInfo, TeamBasic
+from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, TeamBasic, RecentTeamResult, LeagueStanding
 from datetime import datetime
 from app.services.prediction_engine import prediction_engine
 
@@ -34,6 +34,80 @@ def _parse_fixture(raw: dict) -> FixtureBasic:
         home_goals=goals["home"],
         away_goals=goals["away"]
     )
+
+
+
+def _recent_results(rows: list, team_id: int) -> list[RecentTeamResult]:
+    """Only report completed matches returned by the provider, never fill gaps."""
+    output = []
+    for match in rows:
+        teams = match["teams"]
+        is_home = teams["home"]["id"] == team_id
+        if not is_home and teams["away"]["id"] != team_id:
+            continue
+        gf = match["goals"]["home" if is_home else "away"]
+        ga = match["goals"]["away" if is_home else "home"]
+        if gf is None or ga is None:
+            continue
+        output.append(RecentTeamResult(
+            date=datetime.fromisoformat(match["fixture"]["date"].replace("Z", "+00:00")),
+            opponent=teams["away" if is_home else "home"]["name"],
+            at_home=is_home,
+            goals_for=gf,
+            goals_against=ga,
+            result="V" if gf > ga else "N" if gf == ga else "D",
+        ))
+    return output
+
+
+def _standing(rows: list, team_id: int) -> Optional[LeagueStanding]:
+    """TheSportsDB free key exposes at most five positions, not the whole ranking."""
+    for row in rows:
+        if str(row.get("idTeam")) != str(team_id):
+            continue
+        try:
+            return LeagueStanding(
+                rank=int(row["intRank"]),
+                played=int(row["intPlayed"]),
+                won=int(row["intWin"]),
+                drawn=int(row["intDraw"]),
+                lost=int(row["intLoss"]),
+                goals_for=int(row["intGoalsFor"]),
+                goals_against=int(row["intGoalsAgainst"]),
+                points=int(row["intPoints"]),
+                form=row.get("strForm"),
+                season=row.get("strSeason"),
+                updated_at=row.get("dateUpdated"),
+            )
+        except (ValueError, TypeError, KeyError):
+            return None
+    return None
+
+
+def _summarize_team(name: str, recent: list[RecentTeamResult],
+                    standing: Optional[LeagueStanding]) -> list[str]:
+    notes = []
+    if standing is not None:
+        notes.append(
+            f"{name} : {standing.rank}e de son championnat, "
+            f"{standing.points} points en {standing.played} matchs "
+            f"({standing.won} victoires, {standing.drawn} nuls, "
+            f"{standing.lost} défaites, {standing.goals_for} buts marqués, "
+            f"{standing.goals_against} encaissés)."
+        )
+    if recent:
+        last = recent[0]
+        label = {"V": "victoire", "N": "nul", "D": "défaite"}[last.result]
+        position = "à domicile" if last.at_home else "à l'extérieur"
+        date = last.date.strftime("%d/%m/%Y")
+        notes.append(
+            f"Dernier match disponible de {name} : {label} "
+            f"({last.goals_for}-{last.goals_against}) face à {last.opponent}, "
+            f"{position}, le {date}."
+        )
+    else:
+        notes.append(f"Aucun résultat récent exploitable fourni pour {name}.")
+    return notes
 
 
 @router.get("/today", response_model=List[FixtureBasic])
@@ -86,20 +160,50 @@ async def get_match_analysis(fixture_id: int):
             football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
             football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
         )
+        # A missing league table must not remove genuine recent-match analysis.
+        try:
+            standings = await football_api.get_league_standings(raw["league"]["id"])
+        except FootballProviderError:
+            standings = []
+
         home_form = prediction_engine._team_stats(home_last, home_id)
         away_form = prediction_engine._team_stats(away_last, away_id)
+        home_recent = _recent_results(home_last, home_id)
+        away_recent = _recent_results(away_last, away_id)
+        home_standing = _standing(standings, home_id)
+        away_standing = _standing(standings, away_id)
+
+        summary = (
+            _summarize_team(fixture.home_team.name, home_recent, home_standing)
+            + _summarize_team(fixture.away_team.name, away_recent, away_standing)
+        )
+
+        # Context and observed results are facts, not a forecast.
         notes = [
-            "Source des données : TheSportsDB, API publique gratuite (couverture partielle).",
-            "Les blessures et les confrontations directes ne sont pas disponibles dans ce forfait gratuit.",
+            "Analyse factuelle basée sur les seuls résultats et classements accessibles gratuitement.",
+            "Le classement gratuit est limité aux cinq premiers clubs des ligues couvertes.",
+            "La recherche de résultats récents est généralement limitée à un match à domicile par équipe.",
+            "Blessures et face-à-face non disponibles : ils ne sont pas pris en compte.",
         ]
-        if min(home_form["matches"], away_form["matches"]) < 5:
-            notes.append("Historique insuffisant pour calculer des probabilités de résultat fiables.")
+        enough_matches = min(home_form["matches"], away_form["matches"]) >= 5
+        if not enough_matches:
+            summary.append(
+                "Ces données ne suffisent pas pour identifier sérieusement un favori, "
+                "proposer un score exact ou calculer des probabilités de paris."
+            )
+
         return MatchAnalysis(
             fixture=fixture,
             home_form=FormInfo(score=round(home_form["form"], 3), matches=home_form["matches"]),
             away_form=FormInfo(score=round(away_form["form"], 3), matches=away_form["matches"]),
             injuries=[],
             notes=notes,
+            home_recent=home_recent,
+            away_recent=away_recent,
+            home_standing=home_standing,
+            away_standing=away_standing,
+            data_quality="partial" if not enough_matches else "limited",
+            analysis_summary=summary,
         )
     except HTTPException:
         raise

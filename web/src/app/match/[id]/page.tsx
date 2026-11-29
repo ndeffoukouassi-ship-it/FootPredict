@@ -58,30 +58,77 @@ export default function MatchPage() {
         )}
       </div>
 
-      {/* Forme */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="bg-slate-700 border border-slate-500 rounded-xl p-4">
-          <div className="text-sm text-slate-200 mb-1">Forme domicile</div>
-          <div className="text-2xl font-bold text-emerald-400">
-            {(analysis.home_form.matches ?? 0) >= 5 ? (analysis.home_form.score * 100).toFixed(0) + "%" : "Non fiable"}
-          </div>
+
+      <section aria-labelledby="analyse-gratuite-title" className="rounded-2xl border border-emerald-500/40 bg-slate-700 p-5 sm:p-6">
+        <div className="mb-5">
+          <h2 id="analyse-gratuite-title" className="text-xl font-bold text-white">
+            📊 Analyse gratuite des deux équipes
+          </h2>
+          <p className="mt-2 text-sm text-slate-200">
+            Comparaison basée sur les derniers résultats et classements réellement disponibles, et non sur des chiffres inventés.
+          </p>
         </div>
-        <div className="bg-slate-700 border border-slate-500 rounded-xl p-4">
-          <div className="text-sm text-slate-200 mb-1">Forme extérieur</div>
-          <div className="text-2xl font-bold text-emerald-400">
-            {(analysis.away_form.matches ?? 0) >= 5 ? (analysis.away_form.score * 100).toFixed(0) + "%" : "Non fiable"}
-          </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {([
+            { team: fixture.home_team, standing: analysis.home_standing, recent: analysis.home_recent, label: "Équipe à domicile" },
+            { team: fixture.away_team, standing: analysis.away_standing, recent: analysis.away_recent, label: "Équipe à l’extérieur" },
+          ]).map(({ team, standing, recent, label }) => (
+            <div key={team.id} className="rounded-xl border border-slate-500 bg-slate-800 p-4">
+              <p className="text-xs uppercase tracking-wide text-emerald-300">{label}</p>
+              <h3 className="mt-1 text-lg font-bold text-white">{team.name}</h3>
+              {standing ? (
+                <div className="mt-3 space-y-1 text-sm text-slate-200">
+                  <p><strong className="text-white">{standing.rank}e place</strong> — {standing.points} points en {standing.played} rencontres</p>
+                  <p>{standing.won} victoires · {standing.drawn} nuls · {standing.lost} défaites</p>
+                  <p>{standing.goals_for} buts marqués · {standing.goals_against} encaissés</p>
+                  {standing.form && <p>Forme indiquée au classement : {standing.form}</p>}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-slate-300">
+                  Classement non fourni pour cette équipe par l’API gratuite (top 5 seulement).
+                </p>
+              )}
+              <div className="mt-4 border-t border-slate-600 pt-3">
+                <h4 className="font-semibold text-white">Dernier résultat accessible</h4>
+                {recent.length > 0 ? (
+                  <div className="mt-2 space-y-2">
+                    {recent.map((item, i) => (
+                      <div key={i} className="text-sm text-slate-200">
+                        <p className="font-semibold text-white">
+                          {item.result === "V" ? "Victoire" : item.result === "N" ? "Match nul" : "Défaite"} · {item.goals_for}–{item.goals_against}
+                        </p>
+                        <p>Contre {item.opponent} ({item.at_home ? "domicile" : "extérieur"})</p>
+                        <p className="text-xs text-slate-400">{new Date(item.date).toLocaleDateString("fr-FR", { timeZone: "UTC" })}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-300">Aucun résultat récent exploitable dans cette source.</p>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
-      </div>
+
+        {analysis.analysis_summary.length > 0 && (
+          <div className="mt-5 rounded-xl bg-slate-800 p-4">
+            <h3 className="font-semibold text-white">Lecture du match</h3>
+            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-200">
+              {analysis.analysis_summary.map((line, index) => <li key={index}>{line}</li>)}
+            </ul>
+          </div>
+        )}
+        <p className="mt-4 text-xs text-amber-200">
+          Données incomplètes : cette lecture est descriptive et ne permet pas de garantir le résultat ni d’établir un favori fiable.
+        </p>
+      </section>
 
       <div className="rounded-xl border border-sky-500/40 bg-slate-700 p-5">
         <p className="font-semibold text-sky-200">Source gratuite : TheSportsDB</p>
-        <p className="mt-2 text-sm text-slate-200">Le service gratuit couvre une partie des matchs seulement. Les blessures et certaines statistiques ne sont pas fournies.</p>
-        {analysis.notes.length > 0 && (
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-200">
-            {analysis.notes.map((note, i) => <li key={i}>{note}</li>)}
-          </ul>
-        )}
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-200">
+          {analysis.notes.map((note, i) => <li key={i}>{note}</li>)}
+        </ul>
       </div>
 
       {/* Afficher uniquement des pronostics fondés sur des données suffisantes */}
