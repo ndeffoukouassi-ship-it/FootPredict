@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
 from app.services.football_api import football_api, FootballProviderError
@@ -81,30 +82,24 @@ async def get_match_analysis(fixture_id: int):
         home_id = fixture.home_team.id
         away_id = fixture.away_team.id
 
-        home_last = await football_api.get_last_fixtures(home_id, last=8)
-        away_last = await football_api.get_last_fixtures(away_id, last=8)
-
-        raw_injuries = await football_api.get_injuries(fixture_id)
-        injuries = []
-        for inj in raw_injuries:
-            player = inj.get("player", {})
-            injuries.append(InjuryInfo(
-                player_name=player.get("name", "Inconnu"),
-                player_id=player.get("id"),
-                type=inj.get("type"),
-                reason=inj.get("reason"),
-                importance="high" if "important" in str(inj.get("reason", "")).lower() else "medium"
-            ))
-
-        home_form_score = prediction_engine._team_stats(home_last, home_id)["form"]
-        away_form_score = prediction_engine._team_stats(away_last, away_id)["form"]
-
+        home_last, away_last = await asyncio.gather(
+            football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+            football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+        )
+        home_form = prediction_engine._team_stats(home_last, home_id)
+        away_form = prediction_engine._team_stats(away_last, away_id)
+        notes = [
+            "Source des données : TheSportsDB, API publique gratuite (couverture partielle).",
+            "Les blessures et les confrontations directes ne sont pas disponibles dans ce forfait gratuit.",
+        ]
+        if min(home_form["matches"], away_form["matches"]) < 5:
+            notes.append("Historique insuffisant pour calculer des probabilités de résultat fiables.")
         return MatchAnalysis(
             fixture=fixture,
-            home_form=FormInfo(score=round(home_form_score, 3)),
-            away_form=FormInfo(score=round(away_form_score, 3)),
-            injuries=injuries,
-            notes=[]
+            home_form=FormInfo(score=round(home_form["form"], 3), matches=home_form["matches"]),
+            away_form=FormInfo(score=round(away_form["form"], 3), matches=away_form["matches"]),
+            injuries=[],
+            notes=notes,
         )
     except HTTPException:
         raise
