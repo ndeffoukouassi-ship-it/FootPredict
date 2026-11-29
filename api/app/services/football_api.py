@@ -139,6 +139,29 @@ class FootballAPI:
                 if (event := normalize_event(raw)) is not None]
 
     async def get_fixture_by_id(self, fixture_id: int) -> Dict[str, Any]:
+        """Reuse the day's known fixtures; avoid one paid-style lookup per match.
+
+        The public shared API key is rate-limited. The match list is fetched at
+        most once per cache window, while individual predictions/analyses reuse
+        its already normalized fixture details.
+        """
+        try:
+            for event in await self.get_fixtures_today():
+                if event["fixture"]["id"] == fixture_id:
+                    return event
+        except FootballProviderError as exc:
+            # A previously loaded list remains useful briefly during quota
+            # limits; do not use older-day data or invented event metadata.
+            day = datetime.now(ZoneInfo("Africa/Abidjan")).date().isoformat()
+            key = f"eventsday.php?d={day}&s=Soccer"
+            cached = self._cache.get(key)
+            if cached and time.monotonic() - cached[0] < 300:
+                for raw in cached[1].get("events") or []:
+                    event = normalize_event(raw)
+                    if event and event["fixture"]["id"] == fixture_id:
+                        return event
+            raise exc
+        # Handle direct links to past matches not in today's list.
         data = await self._request("lookupevent.php", {"id": fixture_id})
         for raw in data.get("events") or []:
             event = normalize_event(raw)
