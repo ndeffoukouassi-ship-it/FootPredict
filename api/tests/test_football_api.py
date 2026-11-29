@@ -48,11 +48,27 @@ class FreeFootballTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_event_lookup_and_goals(self):
         def responder(request):
-            self.assertIn("lookupevent.php", str(request.url))
+            self.assertIn("eventsday.php", str(request.url))
             return httpx.Response(200, json={"events": [sample_event(finished=True)]})
         result = await self.run_mock(responder, lambda api: api.get_fixture_by_id(2494113))
         self.assertEqual(result["goals"], {"home": 1, "away": 2})
         self.assertEqual(result["fixture"]["status"]["short"], "FT")
+
+    async def test_today_list_reused_by_predictions_without_extra_provider_calls(self):
+        calls = []
+        def responder(request):
+            calls.append(request.url.path)
+            self.assertIn("eventsday.php", str(request.url))
+            return httpx.Response(200, json={"events": [sample_event()]})
+        async def scenario(api):
+            first = await api.get_fixtures_today()
+            second = await api.get_fixture_by_id(2494113)
+            third = await api.get_fixture_by_id(2494113)
+            return first, second, third
+        first, second, third = await self.run_mock(responder, scenario)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(first[0]["fixture"]["id"], second["fixture"]["id"])
+        self.assertEqual(third["fixture"]["id"], 2494113)
 
     async def test_missing_events_returns_empty(self):
         result = await self.run_mock(
