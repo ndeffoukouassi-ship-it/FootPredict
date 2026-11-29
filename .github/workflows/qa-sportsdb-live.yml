@@ -1,0 +1,52 @@
+name: QA FootPredict free provider production end-to-end
+on:
+  push:
+    branches: [qa/sportsdb-live-check-20261129]
+jobs:
+  production-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Verify deployed site, free provider and real match details
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.error, json
+
+          base = "https://footpredict-api-valentin.onrender.com"
+          def get(path):
+              try:
+                  with urllib.request.urlopen(base+path, timeout=105) as response:
+                      return response.status, json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code, json.load(error)
+
+          code, health = get("/health/provider")
+          print("Provider health", code, health.get("provider"), health.get("status"), flush=True)
+          assert code == 200 and health.get("provider") == "TheSportsDB", "Provider not switched"
+
+          code, fixtures = get("/api/v1/matches/today")
+          print("Today matches", code, len(fixtures) if isinstance(fixtures,list) else "error", flush=True)
+          assert code == 200 and isinstance(fixtures,list), "Match list unavailable"
+          assert fixtures, "Public free provider supplied zero current matches"
+          match=fixtures[0]
+          mid=match["id"]
+          print("Fixture", mid, match["home_team"]["name"], "vs", match["away_team"]["name"], flush=True)
+
+          code, details=get(f"/api/v1/matches/{mid}")
+          print("Match details HTTP", code, flush=True)
+          assert code==200 and details["id"]==mid, "Match details unavailable"
+
+          code, analysis=get(f"/api/v1/matches/{mid}/analysis")
+          print("Match analysis HTTP", code, flush=True)
+          assert code==200 and analysis["fixture"]["id"]==mid, "Match analysis unavailable"
+          print("Analysis source note", analysis.get("notes", [""])[0], flush=True)
+
+          code, prediction=get(f"/api/v1/predictions/{mid}")
+          print("Prediction HTTP", code, flush=True)
+          assert code in (200,422), "Forecast should be available or explain insufficient free data"
+
+          with urllib.request.urlopen("https://footpredict-valentin.onrender.com", timeout=105) as response:
+              print("Frontend HTTP", response.status, flush=True)
+              assert response.status==200
+          PY
