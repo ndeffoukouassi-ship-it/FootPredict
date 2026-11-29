@@ -29,9 +29,9 @@ def sample_event(finished=False):
 class FreeFootballTests(unittest.IsolatedAsyncioTestCase):
     async def run_mock(self, responder, callback):
         api = FootballAPI()
-        async with httpx.AsyncClient(transport=httpx.MockTransport(responder)) as client:
-            with patch("app.services.football_api.httpx.AsyncClient", return_value=client):
-                return await callback(api)
+        client = httpx.AsyncClient(transport=httpx.MockTransport(responder))
+        with patch("app.services.football_api.httpx.AsyncClient", return_value=client):
+            return await callback(api)
 
     async def test_day_endpoint_uses_public_free_provider_no_paid_header(self):
         def responder(request):
