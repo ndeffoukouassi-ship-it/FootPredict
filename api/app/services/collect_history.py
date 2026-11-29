@@ -1,63 +1,50 @@
-"""Download historical league fixtures for an offline, leakage-safe backtest.
+"""Collect a LIMITED free TheSportsDB seasonal sample for offline testing.
 
-From api/: python -m app.services.collect_history --league 39 --season 2024 --league 140 --season 2024 --output history.json
-API_FOOTBALL_KEY must be supplied via environment or api/.env. Never commit .env.
-Each --league pairs with the matching --season by position.
+Free v1 only returns a small subset per season/league; this is NOT suitable for
+a 1,000-match validation. No paid football API and no private secret is used.
+
+Example (from api/):
+ python -m app.services.collect_history --league 4328 --season 2024-2025 --output history.json
 """
 import argparse
 import asyncio
 import json
 from pathlib import Path
-import httpx
-from app.core.config import settings
 
-COMPLETED = {"FT"}  # Full-time only: avoid extra-time/penalty goal ambiguity.
+from app.services.football_api import football_api, normalize_event
 
 
 async def fetch_history(leagues, seasons):
     fixtures = {}
-    async with httpx.AsyncClient(timeout=60.0, headers={"x-apisports-key": settings.API_FOOTBALL_KEY}) as client:
-        for league, season in zip(leagues, seasons):
-            response = await client.get(
-                f"{settings.API_FOOTBALL_BASE_URL}/fixtures",
-                params={"league": league, "season": season, "status": "FT"},
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if payload.get("errors"):
-                raise RuntimeError(f"API-Football returned an error for league {league}, season {season}: {payload['errors']}")
-            if not isinstance(payload.get("response"), list):
-                raise RuntimeError("Malformed API response: fixtures list missing")
-            for fixture in payload.get("response", []):
-                if (fixture.get("fixture", {}).get("status") or {}).get("short") != "FT":
-                    continue
-                fixture_id = fixture.get("fixture", {}).get("id")
-                goals = fixture.get("goals") or {}
-                teams = fixture.get("teams") or {}
-                if (fixture_id is not None and fixture.get("fixture", {}).get("date")
-                    and (teams.get("home") or {}).get("id") and (teams.get("away") or {}).get("id")
-                    and isinstance(goals.get("home"), int) and isinstance(goals.get("away"), int)):
-                    fixtures[fixture_id] = fixture
-            print(f"League {league}, season {season}: {len(payload.get('response', []))} fixtures returned")
-    return sorted(fixtures.values(), key=lambda f: (f["fixture"].get("date", ""), f["fixture"].get("id", 0)))
+    for league, season in zip(leagues, seasons):
+        season = f"{season}-{int(season) + 1}" if season.isdigit() and len(season) == 4 else season
+        payload = await football_api._request("eventsseason.php", {"id": league, "s": season})
+        events = payload.get("events") or []
+        for raw in events:
+            event = normalize_event(raw)
+            if not event or event["fixture"]["status"]["short"] != "FT":
+                continue
+            goals = event["goals"]
+            if goals["home"] is not None and goals["away"] is not None:
+                fixtures[event["fixture"]["id"]] = event
+        print(f"Ligue {league}, saison {season}: {len(events)} événements gratuits obtenus (couverture partielle)")
+    return sorted(fixtures.values(), key=lambda x: (x["fixture"]["date"], x["fixture"]["id"]))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Collect completed league fixtures from API-FOOTBALL")
-    parser.add_argument("--league", action="append", type=int, required=True)
-    parser.add_argument("--season", action="append", type=int, required=True)
+    parser = argparse.ArgumentParser(description="Collecte limitée gratuite TheSportsDB")
+    parser.add_argument("--league", action="append", type=int, required=True,
+                        help="ID de ligue TheSportsDB, par ex. 4328 pour Premier League")
+    parser.add_argument("--season", action="append", required=True,
+                        help="Saison TheSportsDB, par ex. 2024-2025")
     parser.add_argument("--output", type=Path, default=Path("history.json"))
     args = parser.parse_args()
     if len(args.league) != len(args.season):
-        parser.error("Each --league must have one corresponding --season")
-    if len(set(zip(args.league, args.season))) != len(args.league):
-        parser.error("Duplicate league-season pairs are not allowed")
-    records = asyncio.run(fetch_history(args.league, args.season))
+        parser.error("Chaque --league doit avoir une --season correspondante.")
+    rows = asyncio.run(fetch_history(args.league, args.season))
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Saved {len(records)} unique completed fixtures to {args.output}")
-    if len(records) < 1000:
-        print("Note: 1000 evaluable predictions need more than 1000 raw fixtures because of warm-up history.")
+    args.output.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{len(rows)} matchs terminés enregistrés. Historique incomplet : ne pas en déduire une fiabilité statistique.")
 
 
 if __name__ == "__main__":
