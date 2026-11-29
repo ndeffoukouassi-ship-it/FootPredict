@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException
-from app.services.football_api import football_api
+from app.services.football_api import football_api, FootballProviderError
 from app.services.prediction_engine import prediction_engine
 from app.models.schemas import PredictionResponse
 
@@ -87,5 +87,7 @@ async def get_prediction(fixture_id: int):
 
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except FootballProviderError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+    except Exception:
+        raise HTTPException(status_code=500, detail="Erreur interne lors du calcul du pronostic.")
