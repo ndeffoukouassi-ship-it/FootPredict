@@ -48,6 +48,29 @@ export interface Prediction {
   recommended: string[];
 }
 
+export interface RecentTeamResult {
+  date: string;
+  opponent: string;
+  at_home: boolean;
+  goals_for: number;
+  goals_against: number;
+  result: "V" | "N" | "D";
+}
+
+export interface LeagueStanding {
+  rank: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goals_for: number;
+  goals_against: number;
+  points: number;
+  form?: string | null;
+  season?: string | null;
+  updated_at?: string | null;
+}
+
 export interface MatchAnalysis {
   fixture: Fixture;
   home_form: { score: number; matches?: number };
@@ -59,4 +82,10 @@ export interface MatchAnalysis {
     importance: string;
   }[];
   notes: string[];
+  home_recent: RecentTeamResult[];
+  away_recent: RecentTeamResult[];
+  home_standing?: LeagueStanding | null;
+  away_standing?: LeagueStanding | null;
+  data_quality?: string;
+  analysis_summary: string[];
 }
