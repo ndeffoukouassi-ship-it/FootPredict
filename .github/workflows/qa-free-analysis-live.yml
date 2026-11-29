@@ -1,0 +1,39 @@
+name: QA free real match analysis
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  real-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validate actual free-match observations on deployed API
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          base = "https://footpredict-api-valentin.onrender.com"
+          def read(path):
+              with urllib.request.urlopen(base + path, timeout=110) as response:
+                  assert response.status == 200
+                  return json.load(response)
+
+          matches = read("/api/v1/matches/today")
+          print("Current fixtures:", len(matches), flush=True)
+          assert matches, "No listed fixtures"
+          for fix in matches:
+              fid = fix["id"]
+              a = read(f"/api/v1/matches/{fid}/analysis")
+              summary = a.get("analysis_summary")
+              print(f"Match {fid}: {fix['home_team']['name']} vs {fix['away_team']['name']}", flush=True)
+              print("Summary count:", len(summary or []), flush=True)
+              print("Home previous:", len(a.get("home_recent") or []), "Away previous:", len(a.get("away_recent") or []), flush=True)
+              print("Standings:", bool(a.get("home_standing")), bool(a.get("away_standing")), flush=True)
+              if summary:
+                  print("Summary sample:", str(summary[0])[:180], flush=True)
+              assert summary and len(summary) >= 2, "Missing factual comparative analysis"
+              assert "home_recent" in a and "away_recent" in a
+          with urllib.request.urlopen("https://footpredict-valentin.onrender.com", timeout=110) as response:
+              print("Frontend:", response.status, flush=True)
+              assert response.status == 200
+          PY
