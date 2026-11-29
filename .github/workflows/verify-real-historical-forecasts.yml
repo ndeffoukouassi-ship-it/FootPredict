@@ -1,0 +1,57 @@
+name: Verify real free historical forecasts
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historical-forecasts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Validate actual historical sample from non-commercial public feed
+        run: |
+          python - <<'PY'
+          import asyncio
+          from app.services.historical_results import free_historical_results
+          from app.services.prediction_engine import prediction_engine
+
+          def fixture(home, away, home_id, away_id):
+              return {
+                  "fixture": {"id": 2398551, "date": "2026-11-29T20:00:00+00:00", "status": {"short": "NS"}},
+                  "league": {"id": 4351, "name": "Brazilian Serie A", "country": "Brazil"},
+                  "teams": {
+                      "home": {"id": home_id, "name": home},
+                      "away": {"id": away_id, "name": away},
+                  },
+                  "goals": {"home": None, "away": None},
+              }
+
+          async def main():
+              for home, away, hi, ai in [
+                  ("Atlético Mineiro", "Vasco da Gama", 111, 222),
+                  ("Botafogo", "Bahia", 333, 444),
+                  ("Corinthians", "Grêmio", 555, 666),
+              ]:
+                  data = await free_historical_results.for_fixture(fixture(home, away, hi, ai))
+                  assert data is not None, "Historical feed unavailable"
+                  print(home, "vs", away, "- historic samples:", len(data["home"]), len(data["away"]), flush=True)
+                  assert len(data["home"]) >= 5 and len(data["away"]) >= 5, "Not enough real past matches"
+                  p = prediction_engine.predict(2398551, hi, ai, data["home"], data["away"])
+                  print("Poisson 1X2", p.home_win, p.draw, p.away_win, "scores", p.likely_scores[:2], flush=True)
+                  assert sum([p.home_win, p.draw, p.away_win]) > .99
+                  assert p.analysis["sample_size"] >= 5
+          asyncio.run(main())
+          PY
