@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from app.services.football_api import football_api, FootballProviderError
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.router import api_router
@@ -23,3 +25,15 @@ async def shutdown():
 @app.get("/health")
 async def health():
     return {"status": "ok", "app": settings.APP_NAME}
+
+@app.get("/health/provider")
+async def provider_health():
+    """Check API-FOOTBALL auth without exposing the token (status is not quota-billed)."""
+    try:
+        await football_api._request("status")
+        return {"status": "ok", "provider": "API-FOOTBALL"}
+    except FootballProviderError as exc:
+        return JSONResponse(
+            status_code=exc.http_status,
+            content={"status": "error", "provider": "API-FOOTBALL", "category": exc.category, "message": str(exc)},
+        )

@@ -1,0 +1,61 @@
+name: Diagnose FootPredict live football API
+on:
+  push:
+    branches: [fix/football-api-20261129]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  inspect-live:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Inspect public health and match endpoints (no keys)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error, re
+          origin = "https://footpredict-api-valentin.onrender.com"
+          for suffix in ("/health", "/api/v1/matches/today"):
+              url = origin + suffix
+              print("Endpoint:", suffix, flush=True)
+              try:
+                  with urllib.request.urlopen(url, timeout=110) as response:
+                      body = response.read(4000).decode(errors="replace")
+                      code = response.status
+              except urllib.error.HTTPError as exc:
+                  code = exc.code
+                  body = exc.read(4000).decode(errors="replace")
+              except Exception as exc:
+                  print("Request error class:", type(exc).__name__)
+                  continue
+              print("HTTP status:", code, flush=True)
+              if suffix == "/health":
+                  continue
+              try:
+                  parsed = json.loads(body)
+                  if code == 200:
+                      print("Match count:", len(parsed) if isinstance(parsed, list) else "unknown")
+                      continue
+                  detail = str(parsed.get("detail", "")) if isinstance(parsed, dict) else ""
+              except ValueError:
+                  detail = body
+              lower = detail.lower()
+              if any(x in lower for x in ("request limit", "quota", "too many", "rate limit")):
+                  category = "UPSTREAM_QUOTA"
+              elif any(x in lower for x in ("unauthorized", "invalid key", "incorrect key", "key is invalid", "api key")):
+                  category = "UPSTREAM_AUTH_OR_KEY"
+              elif any(x in lower for x in ("plan", "subscription", "access", "free plan", "not allowed")):
+                  category = "UPSTREAM_SUBSCRIPTION_OR_SCOPE"
+              elif any(x in lower for x in ("timeout", "timed out", "connect")):
+                  category = "UPSTREAM_NETWORK_OR_TIMEOUT"
+              elif any(x in lower for x in ("500", "502", "503", "504", "403", "401", "429")):
+                  category = "UPSTREAM_HTTP"
+              else:
+                  category = "UNKNOWN_CAUSE"
+              print("Error classification:", category)
+              safe = re.sub(r"(?i)(?:[A-Za-z0-9_-]{32,})", "[REDACTED]", detail[:260])
+              print("Error detail (redacted):", safe)
+          PY
