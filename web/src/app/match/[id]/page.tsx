@@ -67,10 +67,16 @@ export default function MatchPage() {
             Estimation expérimentale basée sur de vrais résultats passés, pas une certitude ni une promesse de gain.
           </p>
           <PredictionCard prediction={prediction} />
-          <p className="text-xs text-slate-300">
-            Données : <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noopener noreferrer">open-matchday</a>
-            {" "}— réutilisation non commerciale, droits des fournisseurs d&apos;origine réservés.
-          </p>
+          {prediction.analysis.history_source === "API-FOOTBALL" ? (
+            <p className="text-xs text-slate-300">
+              Données : API-FOOTBALL Pro. Les probabilités sont estimées et ne garantissent pas de résultat.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-300">
+              Données : <a className="underline" href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noopener noreferrer">open-matchday</a>
+              {" "}— réutilisation non commerciale, droits des fournisseurs d&apos;origine réservés.
+            </p>
+          )}
         </div>
       ) : loadingPrediction ? (
         <p className="rounded-xl bg-slate-700 p-5 text-slate-200">Vérification des statistiques disponibles…</p>
@@ -79,7 +85,7 @@ export default function MatchPage() {
           <h3 className="font-semibold text-amber-200">Pronostic indisponible</h3>
           <p className="mt-2 text-sm text-slate-200">
             {sparseHistory
-              ? "L’API gratuite ne fournit pas assez de matchs précédents pour calculer des probabilités crédibles. Aucune estimation inventée ne sera affichée."
+              ? "Les historiques disponibles sont insuffisants pour calculer des probabilités crédibles. Aucune estimation inventée ne sera affichée."
               : "Le calcul du pronostic n’est pas disponible actuellement. Consulte la fiche du match et réessaie plus tard."}
           </p>
         </div>
@@ -88,7 +94,7 @@ export default function MatchPage() {
       <section aria-labelledby="analyse-gratuite-title" className="rounded-2xl border border-emerald-500/40 bg-slate-700 p-5 sm:p-6">
         <div className="mb-5">
           <h2 id="analyse-gratuite-title" className="text-xl font-bold text-white">
-            📊 Analyse gratuite des deux équipes
+            📊 Analyse des deux équipes
           </h2>
           <p className="mt-2 text-sm text-slate-200">
             Comparaison basée sur les derniers résultats et classements réellement disponibles, et non sur des chiffres inventés.
@@ -112,7 +118,7 @@ export default function MatchPage() {
                 </div>
               ) : (
                 <p className="mt-3 text-sm text-slate-300">
-                  Classement non fourni pour cette équipe par l’API gratuite (top 5 seulement).
+                  Classement indisponible pour cette équipe ou cette compétition.
                 </p>
               )}
               <div className="mt-4 border-t border-slate-600 pt-3">
@@ -151,7 +157,7 @@ export default function MatchPage() {
       </section>
 
       <div className="rounded-xl border border-sky-500/40 bg-slate-700 p-5">
-        <p className="font-semibold text-sky-200">Données gratuites : TheSportsDB et open-matchday (Brésil 2026)</p>
+        <p className="font-semibold text-sky-200">Données disponibles : {fixture.provider === "API-FOOTBALL" ? "API-FOOTBALL Pro" : "TheSportsDB et open-matchday (Brésil 2026)"}</p>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-200">
           {analysis.notes.map((note, i) => <li key={i}>{note}</li>)}
         </ul>
