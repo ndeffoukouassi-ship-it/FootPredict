@@ -1,0 +1,46 @@
+name: QA FootPredict live automatic provider selection
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  provider-status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secure paid activation and free safety net
+        run: |
+          python - <<'PY'
+          import json,urllib.request,urllib.error
+          base="https://footpredict-api-valentin.onrender.com"
+          def fetch(path):
+              try:
+                  with urllib.request.urlopen(base+path,timeout=100) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as exc:
+                  return exc.code,json.load(exc)
+          code,paid=fetch("/health/paid-provider")
+          print("Paid readiness:",paid.get("ready"),"reason:",paid.get("reason"),"http:",code,flush=True)
+          assert code==200 and isinstance(paid.get("ready"),bool)
+          code,selected=fetch("/health/provider")
+          print("Selected data source:",selected,flush=True)
+          assert code==200
+          assert selected.get("paid_ready") == paid.get("ready"),"Inconsistent provider status"
+          assert selected["mode"] in ("paid","free-fallback")
+          if paid["ready"]:
+              assert selected["provider"]=="API-FOOTBALL"
+          else:
+              assert selected["provider"]=="TheSportsDB"
+          code,matches=fetch("/api/v1/matches/today")
+          print("Match list HTTP",code,"count",len(matches) if isinstance(matches,list) else "unavailable",flush=True)
+          assert code==200 and isinstance(matches,list),"Neither data provider available"
+          if matches:
+              match=matches[0]
+              code,detail=fetch(f"/api/v1/matches/{match['id']}")
+              print("Fixture details HTTP",code,"provider",detail.get("provider"),flush=True)
+              assert code==200
+              assert detail.get("provider") in ("TheSportsDB","API-FOOTBALL")
+          with urllib.request.urlopen("https://footpredict-valentin.onrender.com",timeout=100) as response:
+              print("Frontend HTTP",response.status,flush=True)
+              assert response.status==200
+          PY
