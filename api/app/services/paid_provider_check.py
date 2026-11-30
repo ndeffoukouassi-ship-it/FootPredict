@@ -31,8 +31,8 @@ def normalize_copied_key(value: str) -> tuple[str, str]:
     cleaned = (value or "").strip()
     copied_format = "plain"
     prefixes = (
-        (r"(?i)^API_FOOTBALL_KEY\\s*=", "assignment"),
-        (r"(?i)^x-apisports-key\\s*:", "header"),
+        (r"(?i)^API_FOOTBALL_KEY\s*=", "assignment"),
+        (r"(?i)^x-apisports-key\s*:", "header"),
     )
     for regex, label in prefixes:
         match = re.match(regex, cleaned)
@@ -45,7 +45,7 @@ def normalize_copied_key(value: str) -> tuple[str, str]:
         copied_format = "quoted" if copied_format == "plain" else copied_format
     if not cleaned:
         return "", "empty"
-    if re.search(r"\\s", cleaned) or any(ch in cleaned for ch in "<>{}"):
+    if re.search(r"\s", cleaned) or any(ch in cleaned for ch in "<>{}"):
         return cleaned, "unexpected_characters"
     if cleaned.lower() in ("your_api_key", "your_key", "api_key", "paste your api key"):
         return cleaned, "placeholder"
