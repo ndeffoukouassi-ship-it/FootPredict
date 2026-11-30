@@ -60,11 +60,11 @@ class HistoricPredictionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(p.btts_yes, 0)
 
     async def test_prediction_route_uses_historical_matches(self):
-        with patch("app.api.v1.predictions.football_api.get_fixture_by_id",
+        with patch("app.api.v1.predictions.active_football.get_fixture_by_id",
                    new_callable=AsyncMock, return_value=self.match), \
              patch("app.api.v1.predictions.free_historical_results.for_fixture",
                    new_callable=AsyncMock, return_value=self.historical), \
-             patch("app.api.v1.predictions.football_api.get_last_fixtures",
+             patch("app.services.football_api.football_api.get_last_fixtures",
                    new_callable=AsyncMock) as not_needed:
             prediction = await get_prediction(2398551)
         self.assertEqual(prediction.analysis["sample_size"], 12)
@@ -75,7 +75,7 @@ class HistoricPredictionTests(unittest.IsolatedAsyncioTestCase):
     async def test_completed_matches_get_no_prematch_prediction(self):
         ended = fixture()
         ended["fixture"]["status"]["short"] = "FT"
-        with patch("app.api.v1.predictions.football_api.get_fixture_by_id",
+        with patch("app.api.v1.predictions.active_football.get_fixture_by_id",
                    new_callable=AsyncMock, return_value=ended):
             with self.assertRaises(HTTPException) as error:
                 await get_prediction(2398551)
