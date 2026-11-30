@@ -1,7 +1,8 @@
 import asyncio
 from fastapi import APIRouter, HTTPException
 from app.services.historical_results import free_historical_results
-from app.services.football_api import football_api, FootballProviderError
+from app.services.football_api import FootballProviderError
+from app.services.active_football import active_football
 from app.services.prediction_engine import prediction_engine
 from app.models.schemas import PredictionResponse
 
@@ -11,23 +12,24 @@ router = APIRouter()
 @router.get("/{fixture_id}", response_model=PredictionResponse)
 async def get_prediction(fixture_id: int):
     try:
-        raw = await football_api.get_fixture_by_id(fixture_id)
+        raw = await active_football.get_fixture_by_id(fixture_id)
         if not raw:
             raise HTTPException(status_code=404, detail="Match non trouvé")
 
+        match_api = active_football.provider_for(raw)
         home_id = raw["teams"]["home"]["id"]
         away_id = raw["teams"]["away"]["id"]
 
         if str(raw["fixture"]["status"]["short"]).upper() in {"FT", "MATCH FINISHED", "AET", "PEN", "CANC", "PST"}:
             raise HTTPException(status_code=422, detail="Ce match est terminé ou reporté. Aucun pronostic pré-match n'est proposé.")
 
-        historical = await free_historical_results.for_fixture(raw)
+        historical = None if raw.get("source") == "api-football" else await free_historical_results.for_fixture(raw)
         if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
             home_last, away_last = historical["home"], historical["away"]
         else:
             home_last, away_last = await asyncio.gather(
-                football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
-                football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+                match_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+                match_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
             )
         # The free provider often supplies only one past home event per team.
         # Never show simulated Poisson scores as if there were adequate evidence.
@@ -36,10 +38,23 @@ async def get_prediction(fixture_id: int):
         if min(home_count, away_count) < 5:
             raise HTTPException(
                 status_code=422,
-                detail="Pronostic indisponible : historique insuffisant avec l'API gratuite TheSportsDB.",
+                detail="Pronostic indisponible : moins de cinq résultats historiques exploitables par équipe.",
             )
         h2h = []
         injuries = []
+        if raw.get("source") == "api-football":
+            # Extra market context: the model uses history primarily;
+            # H2H and injuries remain optional when coverage is incomplete.
+            try:
+                h2h = await match_api.get_head_to_head(
+                    home_id, away_id, last=8, before=raw["fixture"]["date"]
+                )
+            except FootballProviderError:
+                pass
+            try:
+                injuries = await match_api.get_injuries(fixture_id)
+            except FootballProviderError:
+                pass
 
         prediction = prediction_engine.predict(
             fixture_id=fixture_id,
@@ -61,6 +76,15 @@ async def get_prediction(fixture_id: int):
             prediction.analysis["history_source"] = "open-matchday"
             prediction.analysis["history_home"] = len(historical["home"])
             prediction.analysis["history_away"] = len(historical["away"])
+
+        if raw.get("source") == "api-football":
+            prediction.analysis["history_source"] = "API-FOOTBALL"
+            prediction.analysis["history_home"] = home_count
+            prediction.analysis["history_away"] = away_count
+            prediction.analysis["notes"].append(
+                "Données du compte API-FOOTBALL Pro, analysées par un modèle Poisson expérimental et non calibré."
+            )
+            prediction.analysis["notes"].append("Aucune garantie de résultat ou de gain.")
 
         recommended = []
         if prediction.analysis['sample_size'] >= 5 and prediction.btts_yes >= 0.58:

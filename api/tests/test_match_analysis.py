@@ -38,16 +38,16 @@ class FactualAnalysisTests(unittest.IsolatedAsyncioTestCase):
     async def _run(self, standings):
         async def history(team_id, last, before):
             return [self.home_past] if team_id == 101 else [self.away_past]
-        with patch("app.api.v1.matches.football_api.get_fixture_by_id",
+        with patch("app.api.v1.matches.active_football.get_fixture_by_id",
                    new_callable=AsyncMock, return_value=self.future), \
-             patch("app.api.v1.matches.football_api.get_last_fixtures",
+             patch("app.services.football_api.football_api.get_last_fixtures",
                    new_callable=AsyncMock, side_effect=history), \
-             patch("app.api.v1.matches.football_api.get_league_standings",
+             patch("app.services.football_api.football_api.get_league_standings",
                    new_callable=AsyncMock, side_effect=standings):
             return await get_match_analysis(999)
 
     async def test_recent_results_and_rankings_are_factual(self):
-        result = await self._run(lambda league: self.rows)
+        result = await self._run(lambda league, season=None: self.rows)
         self.assertEqual(result.home_recent[0].goals_for, 2)
         self.assertEqual(result.home_recent[0].opponent, "Team C")
         self.assertEqual(result.home_recent[0].result, "V")
@@ -61,7 +61,7 @@ class FactualAnalysisTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("ne suffisent pas" in line for line in result.analysis_summary))
 
     async def test_unavailable_standings_do_not_break_analysis(self):
-        def error(league):
+        def error(league, season=None):
             raise FootballProviderError("provider")
         result = await self._run(error)
         self.assertIsNone(result.home_standing)

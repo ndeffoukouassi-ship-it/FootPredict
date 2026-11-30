@@ -12,6 +12,7 @@ export interface Fixture {
   away_team: Team;
   league_name: string;
   league_country: string;
+  provider?: string;
   home_goals?: number | null;
   away_goals?: number | null;
 }

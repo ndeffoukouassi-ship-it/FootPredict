@@ -1,9 +1,10 @@
 import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
-from app.services.football_api import football_api, FootballProviderError
+from app.services.football_api import FootballProviderError
+from app.services.active_football import active_football
 from app.services.historical_results import free_historical_results
-from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, TeamBasic, RecentTeamResult, LeagueStanding
+from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, TeamBasic, RecentTeamResult, LeagueStanding, InjuryInfo
 from datetime import datetime
 from app.services.prediction_engine import prediction_engine
 
@@ -32,6 +33,7 @@ def _parse_fixture(raw: dict) -> FixtureBasic:
         ),
         league_name=league["name"],
         league_country=league["country"],
+        provider="API-FOOTBALL" if raw.get("source") == "api-football" else "TheSportsDB",
         home_goals=goals["home"],
         away_goals=goals["away"]
     )
@@ -116,7 +118,7 @@ async def get_today_matches(
     league: Optional[int] = Query(None, description="ID de ligue (ex: 61 = Ligue 1)")
 ):
     try:
-        raw_fixtures = await football_api.get_fixtures_today()
+        raw_fixtures = await active_football.get_fixtures_today()
         
         fixtures = []
         for raw in raw_fixtures:
@@ -134,7 +136,7 @@ async def get_today_matches(
 @router.get("/{fixture_id}", response_model=FixtureBasic)
 async def get_fixture(fixture_id: int):
     try:
-        raw = await football_api.get_fixture_by_id(fixture_id)
+        raw = await active_football.get_fixture_by_id(fixture_id)
         if not raw:
             raise HTTPException(status_code=404, detail="Match non trouvé")
         return _parse_fixture(raw)
@@ -149,11 +151,12 @@ async def get_fixture(fixture_id: int):
 @router.get("/{fixture_id}/analysis", response_model=MatchAnalysis)
 async def get_match_analysis(fixture_id: int):
     try:
-        raw = await football_api.get_fixture_by_id(fixture_id)
+        raw = await active_football.get_fixture_by_id(fixture_id)
         if not raw:
             raise HTTPException(status_code=404, detail="Match non trouvé")
 
         fixture = _parse_fixture(raw)
+        match_api = active_football.provider_for(raw)
         home_id = fixture.home_team.id
         away_id = fixture.away_team.id
 
@@ -163,12 +166,12 @@ async def get_match_analysis(fixture_id: int):
             standings = historical["standings"]
         else:
             home_last, away_last = await asyncio.gather(
-                football_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
-                football_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+                match_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+                match_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
             )
             # Unavailable standings must not hide the rest of the factual analysis.
             try:
-                standings = await football_api.get_league_standings(raw["league"]["id"])
+                standings = await match_api.get_league_standings(raw["league"]["id"], season=raw["league"].get("season"))
             except FootballProviderError:
                 standings = []
 
@@ -192,6 +195,12 @@ async def get_match_analysis(fixture_id: int):
                 "Forme calculée sur les résultats antérieurs au jour du match, jamais sur des résultats futurs.",
                 "Blessures et compositions non disponibles dans cette source gratuite.",
             ]
+        elif raw.get("source") == "api-football":
+            notes = [
+                "Source : API-FOOTBALL Pro. Résultats antérieurs au coup d'envoi utilisés pour la forme.",
+                "Les données de blessures dépendent de la couverture du fournisseur.",
+                "Le pronostic est une estimation statistique, pas une garantie de résultat.",
+            ]
         else:
             notes = [
                 "Analyse factuelle basée sur les seuls résultats et classements accessibles gratuitement.",
@@ -206,11 +215,28 @@ async def get_match_analysis(fixture_id: int):
                 "proposer un score exact ou calculer des probabilités de paris."
             )
 
+        injuries = []
+        if raw.get("source") == "api-football":
+            try:
+                raw_injuries = await match_api.get_injuries(fixture_id)
+                injuries = [
+                    InjuryInfo(
+                        player_name=(inj.get("player") or {}).get("name") or "Joueur non identifié",
+                        player_id=(inj.get("player") or {}).get("id"),
+                        type=inj.get("type"),
+                        reason=inj.get("reason"),
+                        importance="medium",
+                    )
+                    for inj in raw_injuries
+                ]
+            except FootballProviderError:
+                notes.append("Données de blessures indisponibles pour cette rencontre.")
+
         return MatchAnalysis(
             fixture=fixture,
             home_form=FormInfo(score=round(home_form["form"], 3), matches=home_form["matches"]),
             away_form=FormInfo(score=round(away_form["form"], 3), matches=away_form["matches"]),
-            injuries=[],
+            injuries=injuries,
             notes=notes,
             home_recent=home_recent,
             away_recent=away_recent,
