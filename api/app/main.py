@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from app.services.football_api import football_api, FootballProviderError
+from app.services.paid_provider_check import check_paid_provider
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.router import api_router
@@ -36,3 +37,9 @@ async def provider_health():
             status_code=exc.http_status,
             content={"status": "error", "provider": "TheSportsDB", "category": exc.category, "message": str(exc)},
         )
+
+
+@app.get("/health/paid-provider")
+async def paid_provider_health():
+    """Read-only safe authentication status; the free provider stays active."""
+    return await check_paid_provider()
