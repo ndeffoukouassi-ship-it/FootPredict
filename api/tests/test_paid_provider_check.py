@@ -2,10 +2,17 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 import httpx
-from app.services.paid_provider_check import parse_status, check_paid_provider
+from app.services.paid_provider_check import parse_status, check_paid_provider, normalize_copied_key
 
 
 class PaidProviderTests(unittest.IsolatedAsyncioTestCase):
+    def test_normalize_header_assignment_and_quotes(self):
+        self.assertEqual(normalize_copied_key("  abcdef012345  "), ("abcdef012345", "plain"))
+        self.assertEqual(normalize_copied_key('API_FOOTBALL_KEY="abcdef012345"'), ("abcdef012345", "assignment"))
+        self.assertEqual(normalize_copied_key("x-apisports-key: 'abcdef012345'"), ("abcdef012345", "header"))
+        self.assertEqual(normalize_copied_key(" abc def "), ("abc def", "unexpected_characters"))
+        self.assertEqual(normalize_copied_key(""), ("", "empty"))
+
     def test_missing_key_error_from_provider(self):
         payload = {"get": "status", "errors": {"token": "Missing application key"},
                    "results": 0, "response": []}

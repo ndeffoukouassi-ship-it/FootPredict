@@ -8,6 +8,7 @@ cutover.
 import asyncio
 import logging
 import os
+import re
 import time
 
 import httpx
@@ -18,6 +19,37 @@ _CACHE_SECONDS = 180
 _cached = None
 _cached_until = 0.0
 _lock = asyncio.Lock()
+
+
+def normalize_copied_key(value: str) -> tuple[str, str]:
+    """Extract obvious copied dashboard/header formats without logging secrets.
+
+    A raw key is unchanged except for surrounding whitespace. If a user copies
+    'API_FOOTBALL_KEY=...' or 'x-apisports-key: ...', safely use only its value.
+    The returned format label never contains any characters of the key itself.
+    """
+    cleaned = (value or "").strip()
+    copied_format = "plain"
+    prefixes = (
+        (r"(?i)^API_FOOTBALL_KEY\s*=", "assignment"),
+        (r"(?i)^x-apisports-key\s*:", "header"),
+    )
+    for regex, label in prefixes:
+        match = re.match(regex, cleaned)
+        if match:
+            cleaned = cleaned[match.end():].strip()
+            copied_format = label
+            break
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+        cleaned = cleaned[1:-1].strip()
+        copied_format = "quoted" if copied_format == "plain" else copied_format
+    if not cleaned:
+        return "", "empty"
+    if re.search(r"\s", cleaned) or any(ch in cleaned for ch in "<>{}"):
+        return cleaned, "unexpected_characters"
+    if cleaned.lower() in ("your_api_key", "your_key", "api_key", "paste your api key"):
+        return cleaned, "placeholder"
+    return cleaned, copied_format
 
 
 def parse_status(status_code: int, payload: object) -> dict:
@@ -49,9 +81,9 @@ def parse_status(status_code: int, payload: object) -> dict:
 
 async def check_paid_provider() -> dict:
     global _cached, _cached_until
-    key = os.environ.get("API_FOOTBALL_KEY", "").strip()
+    key, key_format = normalize_copied_key(os.environ.get("API_FOOTBALL_KEY", ""))
     if not key:
-        return {"ready": False, "reason": "missing_key"}
+        return {"ready": False, "reason": "missing_key", "key_format": key_format}
     if _cached is not None and time.monotonic() < _cached_until:
         return _cached
     async with _lock:
@@ -65,9 +97,10 @@ async def check_paid_provider() -> dict:
                 except ValueError:
                     payload = None
                 outcome = parse_status(resp.status_code, payload)
+                outcome["key_format"] = key_format
         except httpx.RequestError as exc:
             logger.warning("API-FOOTBALL paid status check network=%s", type(exc).__name__)
-            outcome = {"ready": False, "reason": "network_error"}
+            outcome = {"ready": False, "reason": "network_error", "key_format": key_format}
         _cached = outcome
         _cached_until = time.monotonic() + _CACHE_SECONDS
         return outcome
