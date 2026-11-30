@@ -1,0 +1,27 @@
+name: Vérification sécurisée API-FOOTBALL payante en production
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  paid-api-status:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Lire uniquement statut d'activation sans secrets
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.request
+          url="https://footpredict-api-valentin.onrender.com/health/paid-provider"
+          with urllib.request.urlopen(url, timeout=105) as response:
+              data=json.load(response)
+          reason=data.get("reason","unknown")
+          ready=data.get("ready")
+          assert isinstance(ready, bool), "Malformed readiness response"
+          print("API-FOOTBALL availability:", "READY" if ready else "NOT READY")
+          print("Reason:", reason)
+          assert reason in ("active","missing_key","invalid_key","rate_limited","provider_unavailable",
+                            "invalid_provider_response","subscription_not_confirmed",
+                            "subscription_inactive","provider_rejected","network_error"), "Unknown status"
+          PY
