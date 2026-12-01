@@ -3,7 +3,6 @@ from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
 from app.services.football_api import FootballProviderError
 from app.services.active_football import active_football
-from app.services.historical_results import free_historical_results
 from app.models.schemas import FixtureBasic, MatchAnalysis, FormInfo, TeamBasic, RecentTeamResult, LeagueStanding, InjuryInfo
 from datetime import datetime
 from app.services.prediction_engine import prediction_engine
@@ -33,7 +32,7 @@ def _parse_fixture(raw: dict) -> FixtureBasic:
         ),
         league_name=league["name"],
         league_country=league["country"],
-        provider="API-FOOTBALL" if raw.get("source") == "api-football" else "TheSportsDB",
+        provider="API-FOOTBALL",
         home_goals=goals["home"],
         away_goals=goals["away"]
     )
@@ -64,7 +63,7 @@ def _recent_results(rows: list, team_id: int) -> list[RecentTeamResult]:
 
 
 def _standing(rows: list, team_id: int) -> Optional[LeagueStanding]:
-    """TheSportsDB free key exposes at most five positions, not the whole ranking."""
+    """Parse the available provider standings without filling missing rows."""
     for row in rows:
         if str(row.get("idTeam")) != str(team_id):
             continue
@@ -160,20 +159,14 @@ async def get_match_analysis(fixture_id: int):
         home_id = fixture.home_team.id
         away_id = fixture.away_team.id
 
-        historical = await free_historical_results.for_fixture(raw)
-        if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
-            home_last, away_last = historical["home"], historical["away"]
-            standings = historical["standings"]
-        else:
-            home_last, away_last = await asyncio.gather(
-                match_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
-                match_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
-            )
-            # Unavailable standings must not hide the rest of the factual analysis.
-            try:
-                standings = await match_api.get_league_standings(raw["league"]["id"], season=raw["league"].get("season"))
-            except FootballProviderError:
-                standings = []
+        home_last, away_last = await asyncio.gather(
+            match_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+            match_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+        )
+        try:
+            standings = await match_api.get_league_standings(raw["league"]["id"], season=raw["league"].get("season"))
+        except FootballProviderError:
+            standings = []
 
         home_form = prediction_engine._team_stats(home_last, home_id)
         away_form = prediction_engine._team_stats(away_last, away_id)
@@ -188,26 +181,11 @@ async def get_match_analysis(fixture_id: int):
         )
 
         # Context and observed results are facts, not a forecast.
-        if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
-            notes = [
-                "Source : open-matchday, résultats 2026 du championnat brésilien (usage non commercial, attribution requise).",
-                "Classement calculé avec les résultats disponibles du CSV : ce n'est pas un classement officiel.",
-                "Forme calculée sur les résultats antérieurs au jour du match, jamais sur des résultats futurs.",
-                "Blessures et compositions non disponibles dans cette source gratuite.",
-            ]
-        elif raw.get("source") == "api-football":
-            notes = [
-                "Source : API-FOOTBALL Pro. Résultats antérieurs au coup d'envoi utilisés pour la forme.",
-                "Les données de blessures dépendent de la couverture du fournisseur.",
-                "Le pronostic est une estimation statistique, pas une garantie de résultat.",
-            ]
-        else:
-            notes = [
-                "Analyse factuelle basée sur les seuls résultats et classements accessibles gratuitement.",
-                "Le classement gratuit est limité aux cinq premiers clubs des ligues couvertes.",
-                "La recherche de résultats récents est généralement limitée à un match à domicile par équipe.",
-                "Blessures et face-à-face non disponibles : ils ne sont pas pris en compte.",
-            ]
+        notes = [
+            "Source : API-FOOTBALL Pro. Résultats antérieurs au coup d'envoi utilisés pour la forme.",
+            "Les données de blessures dépendent de la couverture du fournisseur.",
+            "Le pronostic est une estimation statistique, pas une garantie de résultat.",
+        ]
         enough_matches = min(home_form["matches"], away_form["matches"]) >= 5
         if not enough_matches:
             summary.append(
