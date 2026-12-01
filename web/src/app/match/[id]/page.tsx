@@ -157,7 +157,7 @@ export default function MatchPage() {
       </section>
 
       <div className="rounded-xl border border-sky-500/40 bg-slate-700 p-5">
-        <p className="font-semibold text-sky-200">Données disponibles : {fixture.provider === "API-FOOTBALL" ? "API-FOOTBALL Pro" : "TheSportsDB et open-matchday (Brésil 2026)"}</p>
+        <p className="font-semibold text-sky-200">Données disponibles : API-FOOTBALL Pro</p>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-200">
           {analysis.notes.map((note, i) => <li key={i}>{note}</li>)}
         </ul>
