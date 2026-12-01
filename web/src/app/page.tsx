@@ -79,7 +79,7 @@ export default function HomePage() {
         {isLoading ? (
           <p role="status" className="text-sm text-slate-200">Chargement des matchs gratuits…</p>
         ) : error ? (
-          <div role="alert" className="space-y-3"><p className="text-sm text-red-300">Le fournisseur des données football ne répond pas. Réessaie pour charger les rencontres.</p><button type="button" onClick={() => void refetch()} className="rounded-lg border border-emerald-400 px-4 py-2 font-semibold text-emerald-200">Réessayer</button></div>
+          <div role="alert" className="space-y-3"><p className="text-sm text-red-300">API-FOOTBALL Pro est momentanément indisponible. Réessaie pour charger les rencontres.</p><button type="button" onClick={() => void refetch()} className="rounded-lg border border-emerald-400 px-4 py-2 font-semibold text-emerald-200">Réessayer</button></div>
         ) : freeMatches.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {freeMatches.map((match) => <MatchCard key={match.id} match={match} />)}
@@ -90,9 +90,7 @@ export default function HomePage() {
           </p>
         )}
         <p className="mt-4 text-xs text-slate-300">
-          {matches?.some((match) => match.provider === "API-FOOTBALL")
-            ? "Source active : API-FOOTBALL Pro. Les pronostics demeurent des estimations expérimentales, jamais des garanties."
-            : "Source de secours : TheSportsDB, couverture limitée ; des pronostics nécessitent suffisamment d'historique."}
+          Source exclusive : API-FOOTBALL Pro. Les pronostics demeurent des estimations expérimentales, jamais des garanties.
         </p>
       </section>
 

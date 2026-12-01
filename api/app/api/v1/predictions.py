@@ -1,6 +1,5 @@
 import asyncio
 from fastapi import APIRouter, HTTPException
-from app.services.historical_results import free_historical_results
 from app.services.football_api import FootballProviderError
 from app.services.active_football import active_football
 from app.services.prediction_engine import prediction_engine
@@ -23,16 +22,11 @@ async def get_prediction(fixture_id: int):
         if str(raw["fixture"]["status"]["short"]).upper() in {"FT", "MATCH FINISHED", "AET", "PEN", "CANC", "PST"}:
             raise HTTPException(status_code=422, detail="Ce match est terminé ou reporté. Aucun pronostic pré-match n'est proposé.")
 
-        historical = None if raw.get("source") == "api-football" else await free_historical_results.for_fixture(raw)
-        if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
-            home_last, away_last = historical["home"], historical["away"]
-        else:
-            home_last, away_last = await asyncio.gather(
-                match_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
-                match_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
-            )
-        # The free provider often supplies only one past home event per team.
-        # Never show simulated Poisson scores as if there were adequate evidence.
+        home_last, away_last = await asyncio.gather(
+            match_api.get_last_fixtures(home_id, last=20, before=raw["fixture"]["date"]),
+            match_api.get_last_fixtures(away_id, last=20, before=raw["fixture"]["date"]),
+        )
+        # Never produce a forecast without adequate factual history.
         home_count = prediction_engine._team_stats(home_last, home_id)["matches"]
         away_count = prediction_engine._team_stats(away_last, away_id)["matches"]
         if min(home_count, away_count) < 5:
@@ -66,25 +60,13 @@ async def get_prediction(fixture_id: int):
             injuries=injuries
         )
 
-        if historical is not None and min(len(historical["home"]), len(historical["away"])) >= 5:
-            prediction.analysis["notes"].append(
-                "Historique gratuit : open-matchday, saison 2026 du Brésil. Usage non commercial avec attribution."
-            )
-            prediction.analysis["notes"].append(
-                "Probabilités estimées par modèle Poisson expérimental, non calibré et sans garantie de gain."
-            )
-            prediction.analysis["history_source"] = "open-matchday"
-            prediction.analysis["history_home"] = len(historical["home"])
-            prediction.analysis["history_away"] = len(historical["away"])
-
-        if raw.get("source") == "api-football":
-            prediction.analysis["history_source"] = "API-FOOTBALL"
-            prediction.analysis["history_home"] = home_count
-            prediction.analysis["history_away"] = away_count
-            prediction.analysis["notes"].append(
-                "Données du compte API-FOOTBALL Pro, analysées par un modèle Poisson expérimental et non calibré."
-            )
-            prediction.analysis["notes"].append("Aucune garantie de résultat ou de gain.")
+        prediction.analysis["history_source"] = "API-FOOTBALL"
+        prediction.analysis["history_home"] = home_count
+        prediction.analysis["history_away"] = away_count
+        prediction.analysis["notes"].append(
+            "Données du compte API-FOOTBALL Pro, analysées par un modèle Poisson expérimental et non calibré."
+        )
+        prediction.analysis["notes"].append("Aucune garantie de résultat ou de gain.")
 
         recommended = []
         if prediction.analysis['sample_size'] >= 5 and prediction.btts_yes >= 0.58:

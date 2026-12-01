@@ -17,7 +17,7 @@ class FixtureBasic(BaseModel):
     away_team: TeamBasic
     league_name: str
     league_country: str
-    provider: str = "TheSportsDB"
+    provider: str = "API-FOOTBALL"
     home_goals: Optional[int] = None
     away_goals: Optional[int] = None
 

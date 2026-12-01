@@ -1,4 +1,4 @@
-"""Factual free match analysis tests: real values, empty data, and optional standings."""
+"""Factual paid match analysis tests: real values, empty data, and optional standings."""
 import unittest
 from unittest.mock import AsyncMock, patch
 from app.api.v1.matches import get_match_analysis, _recent_results, _standing
@@ -24,6 +24,7 @@ class FactualAnalysisTests(unittest.IsolatedAsyncioTestCase):
             999, (101, "Home FC"), (202, "Away FC"),
             date="2026-11-29T20:00:00+00:00", status="NS",
         )
+        self.future["source"] = "api-football"
         self.home_past = fixture(1, (101, "Home FC"), (303, "Team C"), 2, 1)
         self.away_past = fixture(2, (404, "Team D"), (202, "Away FC"), 0, 2)
         self.rows = [
@@ -40,10 +41,12 @@ class FactualAnalysisTests(unittest.IsolatedAsyncioTestCase):
             return [self.home_past] if team_id == 101 else [self.away_past]
         with patch("app.api.v1.matches.active_football.get_fixture_by_id",
                    new_callable=AsyncMock, return_value=self.future), \
-             patch("app.services.football_api.football_api.get_last_fixtures",
+             patch("app.services.api_football_paid.paid_football_api.get_last_fixtures",
                    new_callable=AsyncMock, side_effect=history), \
-             patch("app.services.football_api.football_api.get_league_standings",
-                   new_callable=AsyncMock, side_effect=standings):
+             patch("app.services.api_football_paid.paid_football_api.get_league_standings",
+                   new_callable=AsyncMock, side_effect=standings), \
+             patch("app.services.api_football_paid.paid_football_api.get_injuries",
+                   new_callable=AsyncMock, return_value=[]):
             return await get_match_analysis(999)
 
     async def test_recent_results_and_rankings_are_factual(self):

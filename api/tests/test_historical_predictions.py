@@ -59,21 +59,28 @@ class HistoricPredictionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(p.over_15, 0)
         self.assertGreater(p.btts_yes, 0)
 
-    async def test_prediction_route_uses_historical_matches(self):
+    async def test_prediction_route_uses_paid_history_only(self):
+        paid_match = dict(self.match, source="api-football")
+        async def history(team_id, last, before):
+            return self.historical["home"] if team_id == 10 else self.historical["away"]
         with patch("app.api.v1.predictions.active_football.get_fixture_by_id",
-                   new_callable=AsyncMock, return_value=self.match), \
-             patch("app.api.v1.predictions.free_historical_results.for_fixture",
-                   new_callable=AsyncMock, return_value=self.historical), \
-             patch("app.services.football_api.football_api.get_last_fixtures",
-                   new_callable=AsyncMock) as not_needed:
+                   new_callable=AsyncMock, return_value=paid_match), \
+             patch("app.services.api_football_paid.paid_football_api.get_last_fixtures",
+                   new_callable=AsyncMock, side_effect=history), \
+             patch("app.services.api_football_paid.paid_football_api.get_head_to_head",
+                   new_callable=AsyncMock, return_value=[]), \
+             patch("app.services.api_football_paid.paid_football_api.get_injuries",
+                   new_callable=AsyncMock, return_value=[]), \
+             patch("app.services.historical_results.free_historical_results.for_fixture",
+                   new_callable=AsyncMock) as free:
             prediction = await get_prediction(2398551)
         self.assertEqual(prediction.analysis["sample_size"], 12)
-        self.assertEqual(prediction.analysis["history_source"], "open-matchday")
+        self.assertEqual(prediction.analysis["history_source"], "API-FOOTBALL")
         self.assertEqual(len(prediction.likely_scores), 5)
-        not_needed.assert_not_called()
+        free.assert_not_called()
 
     async def test_completed_matches_get_no_prematch_prediction(self):
-        ended = fixture()
+        ended = dict(fixture(), source="api-football")
         ended["fixture"]["status"]["short"] = "FT"
         with patch("app.api.v1.predictions.active_football.get_fixture_by_id",
                    new_callable=AsyncMock, return_value=ended):

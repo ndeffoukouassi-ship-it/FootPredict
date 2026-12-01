@@ -36,5 +36,5 @@ async def provider_health():
 
 @app.get("/health/paid-provider")
 async def paid_provider_health():
-    """Read-only safe authentication status; the free provider stays active."""
+    """Read-only safe authentication status for the exclusive paid provider."""
     return await check_paid_provider()
