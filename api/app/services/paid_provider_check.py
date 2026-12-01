@@ -2,8 +2,7 @@
 
 The /status endpoint does not use the daily quota (API-SPORTS documentation).
 No access token, account identity, raw provider response or secret is logged
-or returned. The free provider remains active until a separate validated
-cutover.
+or returned. An unavailable paid provider never triggers a free fallback.
 """
 import asyncio
 import logging
