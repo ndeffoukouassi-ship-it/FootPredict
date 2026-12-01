@@ -1,4 +1,4 @@
-"""Safe paid-provider auto activation, no real secrets or external calls."""
+"""Exclusive paid provider tests, no real secrets or external calls."""
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -80,33 +80,58 @@ class SafeSwitchTests(unittest.IsolatedAsyncioTestCase):
                 rows = await switched.get_fixtures_today()
         self.assertEqual(rows[0]["source"], "api-football")
 
-    async def test_invalid_paid_key_uses_free_data_without_paid_requests(self):
+    async def test_invalid_paid_key_blocks_all_match_requests(self):
         switched = ActiveFootball()
         with patch("app.services.active_football.check_paid_provider",
-                   new_callable=AsyncMock, return_value={"ready": False}):
+                   new_callable=AsyncMock, return_value={"ready": False, "reason": "invalid_key"}):
             with patch.object(free_football_api, "get_fixtures_today",
-                              new_callable=AsyncMock, return_value=[fixture()]):
-                with patch.object(paid_football_api, "get_fixtures_today",
-                                  new_callable=AsyncMock) as paid:
-                    rows = await switched.get_fixtures_today()
-        self.assertEqual(len(rows), 1)
-        paid.assert_not_called()
+                              new_callable=AsyncMock) as free, patch.object(
+                    paid_football_api, "get_fixtures_today", new_callable=AsyncMock) as paid:
+                with self.assertRaises(PaidProviderError) as caught:
+                    await switched.get_fixtures_today()
+                self.assertEqual(caught.exception.category, "auth")
+                free.assert_not_called()
+                paid.assert_not_called()
+            with patch.object(free_football_api, "get_fixture_by_id",
+                              new_callable=AsyncMock) as free, patch.object(
+                    paid_football_api, "get_fixture_by_id", new_callable=AsyncMock) as paid:
+                with self.assertRaises(PaidProviderError):
+                    await switched.get_fixture_by_id(123)
+                free.assert_not_called()
+                paid.assert_not_called()
+            status = await switched.status()
+            self.assertEqual(status["provider"], "API-FOOTBALL")
+            self.assertEqual(status["mode"], "paid-unavailable")
+            self.assertFalse(status["paid_ready"])
 
-    async def test_paid_network_failure_falls_back_safely(self):
+    async def test_paid_network_failure_never_falls_back(self):
         switched = ActiveFootball()
         with patch("app.services.active_football.check_paid_provider",
                    new_callable=AsyncMock, return_value={"ready": True}):
             with patch.object(paid_football_api, "get_fixtures_today",
                               new_callable=AsyncMock, side_effect=PaidProviderError("network")):
                 with patch.object(free_football_api, "get_fixtures_today",
-                                  new_callable=AsyncMock, return_value=[fixture()]):
-                    rows = await switched.get_fixtures_today()
-        self.assertEqual(rows[0]["fixture"]["id"], 123)
+                                  new_callable=AsyncMock) as free:
+                    with self.assertRaises(PaidProviderError):
+                        await switched.get_fixtures_today()
+                    free.assert_not_called()
 
-    def test_provider_selection_is_fixture_specific(self):
+    async def test_unknown_paid_fixture_never_uses_free_provider(self):
+        switched = ActiveFootball()
+        with patch("app.services.active_football.check_paid_provider",
+                   new_callable=AsyncMock, return_value={"ready": True}):
+            with patch.object(paid_football_api, "get_fixture_by_id",
+                              new_callable=AsyncMock, return_value={}):
+                with patch.object(free_football_api, "get_fixture_by_id",
+                                  new_callable=AsyncMock) as free:
+                    self.assertEqual(await switched.get_fixture_by_id(123), {})
+                    free.assert_not_called()
+
+    def test_provider_selection_rejects_non_paid_fixtures(self):
         switched = ActiveFootball()
         self.assertIs(switched.provider_for(dict(fixture(), source="api-football")), paid_football_api)
-        self.assertIs(switched.provider_for(fixture()), free_football_api)
+        with self.assertRaises(PaidProviderError):
+            switched.provider_for(fixture())
 
 
 if __name__ == "__main__":
